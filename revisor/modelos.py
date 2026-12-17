@@ -15,7 +15,7 @@ class Severidad(str, Enum):
 
 class Hallazgo(BaseModel):
     regla: str = Field(description="Identificador estable de la regla, p. ej. 'imagen-sin-alt'")
-    categoria: str = Field(description="Estructura, Imágenes, Tablas, Contraste, Idioma, Metadatos, Enlaces")
+    categoria: str = Field(description="Metadatos, Idioma, Etiquetado, Estructura, Imágenes, Tablas, Contraste, Enlaces, Formularios")
     severidad: Severidad
     criterio: str = Field(description="Numeral WCAG 2.1, p. ej. '1.1.1'")
     mensaje: str
@@ -38,10 +38,13 @@ class EstadisticasDocumento(BaseModel):
     tablas: int
     enlaces: int
     palabras: int
+    paginas: int | None = Field(default=None, description="Solo PDF")
+    etiquetado: bool | None = Field(default=None, description="Solo PDF: si tiene árbol de estructura (etiquetas)")
 
 
 class Informe(BaseModel):
     archivo: str
+    formato: str = Field(default="docx", description="'docx' o 'pdf'")
     puntaje: int = Field(ge=0, le=100)
     nivel: str = Field(description="Texto corto que interpreta el puntaje")
     cumple_aa: bool = Field(description="True si no hay errores (las advertencias requieren revisión humana)")

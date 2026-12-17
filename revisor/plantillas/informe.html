@@ -2,7 +2,7 @@
 {% block titulo %}Informe de accesibilidad: {{ informe.archivo }}{% endblock %}
 {% block contenido %}
 <h1>Informe de accesibilidad</h1>
-<p class="meta">Archivo: <strong>{{ informe.archivo }}</strong> · Revisado el {{ fecha }} (hora de Colombia) ·
+<p class="meta">Archivo: <strong>{{ informe.archivo }}</strong> ({{ informe.formato | upper }}) · Revisado el {{ fecha }} (hora de Colombia) ·
 Motor {{ informe.version_motor }}</p>
 
 <h2>Resultado</h2>
@@ -26,6 +26,8 @@ Motor {{ informe.version_motor }}</p>
   <tbody>
     <tr><th scope="row">Título</th><td>{{ informe.titulo or "Sin título" }}</td></tr>
     <tr><th scope="row">Idioma declarado</th><td>{{ informe.idioma or "Sin definir" }}</td></tr>
+    {% if informe.estadisticas.paginas is not none %}<tr><th scope="row">Páginas</th><td>{{ informe.estadisticas.paginas }}</td></tr>{% endif %}
+    {% if informe.estadisticas.etiquetado is not none %}<tr><th scope="row">PDF etiquetado</th><td>{{ "Sí" if informe.estadisticas.etiquetado else "No" }}</td></tr>{% endif %}
     <tr><th scope="row">Palabras</th><td>{{ informe.estadisticas.palabras }}</td></tr>
     <tr><th scope="row">Encabezados</th><td>{{ informe.estadisticas.encabezados }}</td></tr>
     <tr><th scope="row">Imágenes</th><td>{{ informe.estadisticas.imagenes }}</td></tr>

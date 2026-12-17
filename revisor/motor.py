@@ -11,14 +11,20 @@ from __future__ import annotations
 import io
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
 from typing import BinaryIO, Iterable
 
 from docx import Document
 from docx.opc.exceptions import PackageNotFoundError
 from lxml import etree
 
-from . import __version__ as VERSION_MOTOR
+from .comun import (  # noqa: F401  (calcular_puntaje e interpretar_puntaje se reexportan)
+    MAX_POR_REGLA,
+    DocumentoInvalido,
+    Recolector,
+    calcular_puntaje,
+    construir_informe,
+    interpretar_puntaje,
+)
 from .contraste import (
     RESALTADOS,
     color_automatico,
@@ -27,13 +33,7 @@ from .contraste import (
     normalizar_hex,
     razon_contraste,
 )
-from .modelos import (
-    EstadisticasDocumento,
-    Hallazgo,
-    Informe,
-    ResumenCategoria,
-    Severidad,
-)
+from .modelos import EstadisticasDocumento, Informe, Severidad
 
 NS = {
     "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -46,14 +46,7 @@ NS = {
 }
 W = "{%s}" % NS["w"]
 
-# Máximo de hallazgos individuales por regla, para que el informe sea legible.
-MAX_POR_REGLA = 15
-
 CATEGORIAS = ["Metadatos", "Idioma", "Estructura", "Imágenes", "Tablas", "Contraste", "Enlaces"]
-
-
-class DocumentoInvalido(ValueError):
-    """El archivo no es un .docx que se pueda abrir."""
 
 
 def _xp(el, expr: str) -> list:
@@ -162,36 +155,12 @@ def nivel_encabezado(parrafo, estilos: Estilos) -> int | None:
 # ---------------------------------------------------------------------------
 
 
-@dataclass
-class Contexto:
-    documento: object
-    estilos: Estilos
-    cuerpo: object
-    hallazgos: list[Hallazgo] = field(default_factory=list)
-    _conteo: Counter = field(default_factory=Counter)
-    _omitidos: Counter = field(default_factory=Counter)
-
-    def agregar(self, **datos) -> None:
-        regla = datos["regla"]
-        self._conteo[regla] += 1
-        if self._conteo[regla] > MAX_POR_REGLA:
-            self._omitidos[regla] += 1
-            return
-        self.hallazgos.append(Hallazgo(**datos))
-
-    def cerrar(self) -> None:
-        """Agrega una nota por cada regla que tuvo más casos de los que se listan."""
-        for regla, n in self._omitidos.items():
-            base = next(h for h in self.hallazgos if h.regla == regla)
-            self.hallazgos.append(
-                base.model_copy(
-                    update={
-                        "mensaje": f"Hay {n} casos más de este mismo problema que no se listan uno a uno.",
-                        "ubicacion": None,
-                        "fragmento": None,
-                    }
-                )
-            )
+class Contexto(Recolector):
+    def __init__(self, documento, estilos: Estilos, cuerpo) -> None:
+        super().__init__()
+        self.documento = documento
+        self.estilos = estilos
+        self.cuerpo = cuerpo
 
 
 def _parrafos_cuerpo(cuerpo) -> list:
@@ -799,36 +768,8 @@ def revisar_enlaces(ctx: Contexto) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Puntaje e informe
+# Revisión completa
 # ---------------------------------------------------------------------------
-
-_PENALIZACION = {
-    # (primer caso, cada caso adicional, tope por regla)
-    Severidad.ERROR: (12, 2, 25),
-    Severidad.ADVERTENCIA: (5, 1, 10),
-    Severidad.SUGERENCIA: (1, 0, 2),
-}
-
-
-def calcular_puntaje(hallazgos: list[Hallazgo]) -> int:
-    por_regla: dict[str, list[Hallazgo]] = defaultdict(list)
-    for h in hallazgos:
-        por_regla[h.regla].append(h)
-    descuento = 0
-    for lista in por_regla.values():
-        primero, adicional, tope = _PENALIZACION[lista[0].severidad]
-        descuento += min(tope, primero + adicional * (len(lista) - 1))
-    return max(0, 100 - descuento)
-
-
-def interpretar_puntaje(puntaje: int, errores: int) -> str:
-    if errores == 0 and puntaje >= 90:
-        return "Accesible: revisa las advertencias con criterio humano"
-    if puntaje >= 75:
-        return "Casi accesible: faltan correcciones puntuales"
-    if puntaje >= 50:
-        return "Con barreras importantes"
-    return "No accesible: requiere corrección completa"
 
 
 def revisar_docx(archivo: str | bytes | BinaryIO, nombre: str | None = None) -> Informe:
@@ -857,30 +798,11 @@ def revisar_docx(archivo: str | bytes | BinaryIO, nombre: str | None = None) -> 
     n_tablas = revisar_tablas(ctx)
     revisar_contraste(ctx)
     n_enlaces = revisar_enlaces(ctx)
-    ctx.cerrar()
-
-    orden = {Severidad.ERROR: 0, Severidad.ADVERTENCIA: 1, Severidad.SUGERENCIA: 2}
-    hallazgos = sorted(ctx.hallazgos, key=lambda h: (orden[h.severidad], CATEGORIAS.index(h.categoria)))
-
-    resumen = []
-    for categoria in CATEGORIAS:
-        de_cat = [h for h in hallazgos if h.categoria == categoria]
-        resumen.append(
-            ResumenCategoria(
-                categoria=categoria,
-                errores=sum(h.severidad == Severidad.ERROR for h in de_cat),
-                advertencias=sum(h.severidad == Severidad.ADVERTENCIA for h in de_cat),
-                sugerencias=sum(h.severidad == Severidad.SUGERENCIA for h in de_cat),
-            )
-        )
-
-    errores = sum(r.errores for r in resumen)
-    puntaje = calcular_puntaje(hallazgos)
-    return Informe(
+    return construir_informe(
+        recolector=ctx,
+        categorias=CATEGORIAS,
         archivo=nombre or getattr(archivo, "name", None) or "documento.docx",
-        puntaje=puntaje,
-        nivel=interpretar_puntaje(puntaje, errores),
-        cumple_aa=errores == 0,
+        formato="docx",
         titulo=(documento.core_properties.title or None),
         idioma=idioma,
         estadisticas=EstadisticasDocumento(
@@ -891,7 +813,4 @@ def revisar_docx(archivo: str | bytes | BinaryIO, nombre: str | None = None) -> 
             enlaces=n_enlaces,
             palabras=palabras,
         ),
-        resumen=resumen,
-        hallazgos=hallazgos,
-        version_motor=VERSION_MOTOR,
     )
