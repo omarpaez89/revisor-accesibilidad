@@ -51,3 +51,42 @@ class Informe(BaseModel):
     resumen: list[ResumenCategoria]
     hallazgos: list[Hallazgo]
     version_motor: str
+
+
+# ---------------------------------------------------------------------------
+# Corrección automática
+# ---------------------------------------------------------------------------
+
+
+class Cambio(BaseModel):
+    """Una corrección aplicada al documento."""
+
+    categoria: str
+    criterio: str = Field(description="Numeral WCAG 2.1 que mejora")
+    descripcion: str
+    detalle: str | None = Field(default=None, description="Antes y después, o el texto afectado")
+    revisar: bool = Field(default=False, description="True si conviene que una persona confirme el cambio")
+
+
+class PropuestaAlt(BaseModel):
+    """Texto alternativo propuesto para una imagen; requiere revisión humana."""
+
+    numero: int
+    ubicacion: str
+    motivo: str = Field(description="Por qué se propone: sin texto, genérico o automático de Word")
+    alt_original: str = ""
+    alt_propuesto: str = ""
+    decorativa: bool = False
+    origen: str = Field(description="'ia' si lo propuso la IA; 'pendiente' si no se pudo generar")
+    contexto: str | None = None
+
+
+class ResultadoCorreccion(BaseModel):
+    archivo: str
+    archivo_corregido: str
+    antes: Informe
+    despues: Informe
+    cambios: list[Cambio]
+    imagenes: list[PropuestaAlt]
+    ia_disponible: bool
+    modelo_ia: str | None = None

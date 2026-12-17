@@ -1,21 +1,58 @@
-"""Uso por línea de comandos:  python -m revisor documento.docx [--html informe.html]"""
+"""Uso por línea de comandos:
+
+  python -m revisor documento.docx [--html informe.html] [--json]
+  python -m revisor documento.docx --corregir documento-accesible.docx [--html antes-despues.html] [--sin-ia]
+"""
 
 import argparse
 import sys
 from pathlib import Path
 
-from .informe import informe_html
+from .informe import correccion_html, informe_html
 from .motor import DocumentoInvalido, revisar_docx
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Revisa la accesibilidad de un documento Word (.docx).")
+    p = argparse.ArgumentParser(description="Revisa y corrige la accesibilidad de un documento Word (.docx).")
     p.add_argument("documento", type=Path)
     p.add_argument("--html", type=Path, help="Guarda el informe en HTML en esta ruta")
-    p.add_argument("--json", action="store_true", help="Imprime el informe completo en JSON")
+    p.add_argument("--json", action="store_true", help="Imprime el resultado completo en JSON")
+    p.add_argument("--corregir", type=Path, metavar="SALIDA.docx", help="Guarda aquí el documento corregido")
+    p.add_argument("--titulo", help="Título del documento corregido (por defecto, el primer título)")
+    p.add_argument("--sin-ia", action="store_true", help="No proponer texto alternativo con IA")
     args = p.parse_args()
+    datos = args.documento.read_bytes()
+
+    if args.corregir:
+        from .corrector import corregir_docx
+
+        opciones = {"generador": None} if args.sin_ia else {}
+        try:
+            corregido, resultado = corregir_docx(datos, args.documento.name, titulo=args.titulo, **opciones)
+        except DocumentoInvalido as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        args.corregir.write_bytes(corregido)
+        if args.html:
+            args.html.write_text(correccion_html(resultado, datos), encoding="utf-8")
+        if args.json:
+            print(resultado.model_dump_json(indent=2))
+            return 0 if resultado.despues.cumple_aa else 1
+        print(f"{resultado.archivo}: {resultado.antes.puntaje}/100 -> {resultado.despues.puntaje}/100 · {resultado.despues.nivel}")
+        print(f"Guardado en {args.corregir}")
+        for c in resultado.cambios:
+            print(f"  [{'revisar' if c.revisar else 'hecho'}] {c.descripcion}" + (f" {c.detalle}" if c.detalle else ""))
+        pendientes = resultado.despues.hallazgos
+        if pendientes:
+            print("Queda por corregir a mano:")
+            for h in pendientes:
+                print(f"  [{h.severidad.value}] {h.criterio} {h.mensaje}")
+        if not resultado.ia_disponible and resultado.imagenes:
+            print("Nota: sin ANTHROPIC_API_KEY no se propuso texto alternativo con IA.")
+        return 0 if resultado.despues.cumple_aa else 1
+
     try:
-        informe = revisar_docx(args.documento.read_bytes(), nombre=args.documento.name)
+        informe = revisar_docx(datos, nombre=args.documento.name)
     except DocumentoInvalido as exc:
         print(exc, file=sys.stderr)
         return 2

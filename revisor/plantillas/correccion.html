@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block titulo %}Documento corregido: {{ r.archivo }}{% endblock %}
+{% block contenido %}
+<h1>Documento corregido</h1>
+<p class="meta">Archivo: <strong>{{ r.archivo }}</strong> · Corregido el {{ fecha }} (hora de Colombia) ·
+Motor {{ r.despues.version_motor }}</p>
+
+<h2>Resultado</h2>
+<table>
+  <caption>Antes y después de la corrección</caption>
+  <thead><tr><th scope="col">Indicador</th><th scope="col">Antes</th><th scope="col">Después</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Puntaje (de 100)</th><td>{{ r.antes.puntaje }}</td><td><strong>{{ r.despues.puntaje }}</strong></td></tr>
+    <tr><th scope="row">Errores WCAG 2.1 AA</th><td>{{ errores_antes }}</td><td><strong>{{ errores_despues }}</strong></td></tr>
+    <tr><th scope="row">Cumple WCAG 2.1 AA (revisión automática)</th><td>{{ "Sí" if r.antes.cumple_aa else "No" }}</td><td><strong>{{ "Sí" if r.despues.cumple_aa else "No" }}</strong></td></tr>
+    <tr><th scope="row">Valoración</th><td>{{ r.antes.nivel }}</td><td>{{ r.despues.nivel }}</td></tr>
+  </tbody>
+</table>
+<p>Se aplicaron <strong>{{ r.cambios | length }} correcciones</strong>{% if por_revisar %}; {{ por_revisar }} de ellas conviene confirmarlas (marcadas con «Revisar»){% endif %}.</p>
+
+<form action="/corregir/descargar" method="post">
+  <input type="hidden" name="original" value="{{ original_b64 }}">
+  <input type="hidden" name="nombre" value="{{ r.archivo }}">
+
+  {% if r.imagenes %}
+  <h2>Texto alternativo de las imágenes</h2>
+  {% if r.ia_disponible %}
+  <p>La IA propuso estos textos a partir de cada imagen y del texto cercano. <strong>Revísalos antes de descargar:</strong>
+  solo quien conoce el documento sabe qué información debe transmitir cada imagen. Puedes editarlos o marcar una imagen como decorativa.</p>
+  {% else %}
+  <p>La IA no está configurada en este servidor, así que escribe tú el texto alternativo de cada imagen
+  (una o dos frases con la información que aporta) o márcala como decorativa.</p>
+  {% endif %}
+  {% for p in r.imagenes %}
+  <fieldset class="hallazgo">
+    <legend><strong>{{ p.ubicacion }}</strong></legend>
+    {% if vistas.get(p.numero) %}<p><img src="{{ vistas[p.numero] }}" alt="Vista previa de la imagen {{ p.numero }}" style="max-width:20rem;max-height:14rem;border:1px solid #8a8a8a"></p>{% endif %}
+    <p class="meta">{{ p.motivo }}{% if p.alt_original %} Texto anterior: «{{ p.alt_original }}».{% endif %}</p>
+    {% if p.contexto %}<p class="meta">Texto cercano: «{{ p.contexto }}»</p>{% endif %}
+    <p>
+      <label for="alt_{{ p.numero }}">Texto alternativo
+      {% if p.origen == "ia" %}(propuesto por IA, revísalo){% elif p.origen == "pendiente" %}(no se pudo generar, escríbelo){% endif %}</label><br>
+      <textarea id="alt_{{ p.numero }}" name="alt_{{ p.numero }}" rows="3" maxlength="250" style="width:100%;font:inherit">{{ p.alt_propuesto }}</textarea>
+    </p>
+    <p><input type="checkbox" id="decorativa_{{ p.numero }}" name="decorativa_{{ p.numero }}" value="1" {% if p.decorativa %}checked{% endif %}>
+       <label for="decorativa_{{ p.numero }}">Es decorativa (no aporta información)</label></p>
+  </fieldset>
+  {% endfor %}
+  {% endif %}
+
+  <h2>Título del documento</h2>
+  <p>
+    <label for="titulo">Título que anunciará el lector de pantalla</label><br>
+    <input id="titulo" name="titulo" type="text" value="{{ r.despues.titulo or '' }}" style="width:100%;font:inherit;padding:.4rem">
+  </p>
+
+  <p><button type="submit">Descargar Word corregido ({{ r.archivo_corregido }})</button></p>
+</form>
+
+<h2>Correcciones aplicadas ({{ r.cambios | length }})</h2>
+{% if not r.cambios %}<p>No hubo nada que corregir automáticamente.</p>{% endif %}
+<ul>
+{% for c in r.cambios %}
+  {% set k = criterios[c.criterio] %}
+  <li>{% if c.revisar %}<span class="etiqueta advertencia">Revisar</span> {% endif %}<strong>{{ c.categoria }}:</strong> {{ c.descripcion }}
+    {% if c.detalle %}<br><span class="meta">{{ c.detalle }}</span>{% endif %}
+    <br><span class="meta">Criterio <a href="{{ k.url }}">WCAG 2.1 {{ k.numeral }} {{ k.nombre }}</a></span></li>
+{% endfor %}
+</ul>
+
+<h2>Lo que queda por corregir a mano ({{ r.despues.hallazgos | length }})</h2>
+{% if not r.despues.hallazgos %}<p>La revisión automática no encontró nada más.</p>{% endif %}
+{% for h in r.despues.hallazgos %}
+{% set c = criterios[h.criterio] %}
+<section class="hallazgo h-{{ h.severidad.value }}" aria-labelledby="p{{ loop.index }}">
+  <p><span class="etiqueta {{ h.severidad.value }}">{{ etiquetas[h.severidad.value] }}</span>
+     <span class="meta">{{ h.categoria }}</span></p>
+  <h3 id="p{{ loop.index }}">{{ h.mensaje }}</h3>
+  {% if h.ubicacion %}<p><strong>Dónde:</strong> {{ h.ubicacion }}</p>{% endif %}
+  {% if h.fragmento %}<p><strong>Texto:</strong> {{ h.fragmento }}</p>{% endif %}
+  <p><strong>Cómo corregirlo:</strong> {{ h.recomendacion }}</p>
+  <p class="meta">Criterio <a href="{{ c.url }}">WCAG 2.1 {{ c.numeral }} {{ c.nombre }}</a> (nivel {{ c.nivel }}) · {{ c.ntc5854 }}</p>
+</section>
+{% endfor %}
+
+<table>
+  <caption>Hallazgos por categoría (errores / advertencias / sugerencias)</caption>
+  <thead><tr><th scope="col">Categoría</th><th scope="col">Antes</th><th scope="col">Después</th></tr></thead>
+  <tbody>
+  {% for a, d in resumen %}
+    <tr><th scope="row">{{ a.categoria }}</th>
+        <td>{{ a.errores }} / {{ a.advertencias }} / {{ a.sugerencias }}</td>
+        <td>{{ d.errores }} / {{ d.advertencias }} / {{ d.sugerencias }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Alcance</h2>
+<p>La corrección automática resuelve lo que no requiere juicio humano. Las correcciones marcadas con «Revisar»
+se basan en una heurística (por ejemplo, que un párrafo corto en negrita es un título) y conviene confirmarlas
+abriendo el documento. Revisa también el orden de lectura y la claridad del lenguaje, que ninguna herramienta
+automática puede garantizar.</p>
+<p class="no-imprimir"><a href="/">Corregir otro documento</a></p>
+{% endblock %}

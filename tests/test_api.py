@@ -34,3 +34,53 @@ def test_docx_corrupto():
 
 def test_inicio():
     assert cliente.get("/").status_code == 200
+
+
+def test_corregir_devuelve_docx(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    r = cliente.post("/corregir", files={"archivo": ("malo.docx", documento_con_problemas(), DOCX)})
+    assert r.status_code == 200
+    assert r.headers["content-type"] == DOCX
+    assert "malo-accesible.docx" in r.headers["content-disposition"]
+    assert int(r.headers["x-puntaje-despues"]) > int(r.headers["x-puntaje-antes"])
+    assert r.content[:2] == b"PK"
+
+
+def test_corregir_json():
+    r = cliente.post("/corregir/json", data={"usar_ia": "false"}, files={"archivo": ("malo.docx", documento_con_problemas(), DOCX)})
+    assert r.status_code == 200
+    datos = r.json()
+    assert datos["cambios"] and datos["documento_base64"]
+    assert datos["despues"]["puntaje"] > datos["antes"]["puntaje"]
+
+
+def test_revision_y_descarga(monkeypatch):
+    import base64
+    import io
+    import re
+
+    from docx import Document
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    original = documento_con_problemas()
+    r = cliente.post("/corregir/revision", files={"archivo": ("malo.docx", original, DOCX)})
+    assert r.status_code == 200
+    assert 'action="/corregir/descargar"' in r.text
+    assert 'name="alt_1"' in r.text and "Vista previa de la imagen 1" in r.text
+    assert re.search(r'name="original" value="([^"]+)"', r.text).group(1) == base64.b64encode(original).decode()
+
+    r = cliente.post(
+        "/corregir/descargar",
+        data={"original": base64.b64encode(original).decode(), "nombre": "malo.docx", "alt_1": "Logo de la entidad",
+              "alt_2": "", "decorativa_2": "1", "titulo": "Informe de gestión 2026"},
+    )
+    assert r.status_code == 200
+    doc = Document(io.BytesIO(r.content))
+    assert doc.core_properties.title == "Informe de gestión 2026"
+    assert doc.element.body.xpath(".//wp:docPr")[0].get("descr") == "Logo de la entidad"
+    assert r.headers["x-cumple-aa"] == "si"
+
+
+def test_descargar_sin_original():
+    r = cliente.post("/corregir/descargar", data={"original": "%%%"})
+    assert r.status_code == 400
