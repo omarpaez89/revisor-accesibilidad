@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titulo %}Informe de accesibilidad: {{ informe.archivo }}{% endblock %}
+{% block contenido %}
+<h1>Informe de accesibilidad</h1>
+<p class="meta">Archivo: <strong>{{ informe.archivo }}</strong> · Revisado el {{ fecha }} (hora de Colombia) ·
+Motor {{ informe.version_motor }}</p>
+
+<h2>Resultado</h2>
+<p class="puntaje">{{ informe.puntaje }} <span style="font-size:1.25rem">de 100</span></p>
+<p><strong>{{ informe.nivel }}.</strong>
+{% if informe.cumple_aa %}No se encontraron errores automáticos frente a WCAG 2.1 AA.
+{% else %}El documento tiene errores que impiden cumplir WCAG 2.1 AA.{% endif %}</p>
+
+<table>
+  <caption>Resumen por categoría</caption>
+  <thead><tr><th scope="col">Categoría</th><th scope="col">Errores</th><th scope="col">Advertencias</th><th scope="col">Sugerencias</th></tr></thead>
+  <tbody>
+  {% for r in informe.resumen %}
+    <tr><th scope="row">{{ r.categoria }}</th><td>{{ r.errores }}</td><td>{{ r.advertencias }}</td><td>{{ r.sugerencias }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<table>
+  <caption>Datos del documento</caption>
+  <tbody>
+    <tr><th scope="row">Título</th><td>{{ informe.titulo or "Sin título" }}</td></tr>
+    <tr><th scope="row">Idioma declarado</th><td>{{ informe.idioma or "Sin definir" }}</td></tr>
+    <tr><th scope="row">Palabras</th><td>{{ informe.estadisticas.palabras }}</td></tr>
+    <tr><th scope="row">Encabezados</th><td>{{ informe.estadisticas.encabezados }}</td></tr>
+    <tr><th scope="row">Imágenes</th><td>{{ informe.estadisticas.imagenes }}</td></tr>
+    <tr><th scope="row">Tablas</th><td>{{ informe.estadisticas.tablas }}</td></tr>
+    <tr><th scope="row">Enlaces</th><td>{{ informe.estadisticas.enlaces }}</td></tr>
+  </tbody>
+</table>
+
+<h2>Hallazgos y recomendaciones ({{ informe.hallazgos | length }})</h2>
+{% if not informe.hallazgos %}<p>No se encontraron problemas automáticos.</p>{% endif %}
+{% for h in informe.hallazgos %}
+{% set c = criterios[h.criterio] %}
+<section class="hallazgo h-{{ h.severidad.value }}" aria-labelledby="h{{ loop.index }}">
+  <p><span class="etiqueta {{ h.severidad.value }}">{{ etiquetas[h.severidad.value] }}</span>
+     <span class="meta">{{ h.categoria }}</span></p>
+  <h3 id="h{{ loop.index }}">{{ h.mensaje }}</h3>
+  {% if h.ubicacion %}<p><strong>Dónde:</strong> {{ h.ubicacion }}</p>{% endif %}
+  {% if h.fragmento %}<p><strong>Texto:</strong> {{ h.fragmento }}</p>{% endif %}
+  <p><strong>Cómo corregirlo:</strong> {{ h.recomendacion }}</p>
+  <p class="meta">Criterio <a href="{{ c.url }}">WCAG 2.1 {{ c.numeral }} {{ c.nombre }}</a> (nivel {{ c.nivel }}) · {{ c.ntc5854 }}</p>
+</section>
+{% endfor %}
+
+<h2>Alcance de esta revisión</h2>
+<p>Es una revisión automática. Hay aspectos que solo una persona puede juzgar, como si el texto alternativo
+describe bien cada imagen, si el orden de lectura tiene sentido o si el lenguaje es claro. Las advertencias
+indican puntos que conviene revisar a mano.</p>
+<p class="no-imprimir"><a href="/">Revisar otro documento</a></p>
+{% endblock %}

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titulo %}Revisor de accesibilidad{% endblock %}</title>
+<style>
+  :root { --texto:#1a1a1a; --suave:#4a4a4a; --borde:#8a8a8a; --fondo:#ffffff; --acento:#0b5394;
+          --error:#a4161a; --adv:#7a4b00; --sug:#1d5c2e; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; color: var(--texto);
+         background: var(--fondo); line-height: 1.55; margin: 0; font-size: 1.0625rem; }
+  main { max-width: 60rem; margin: 0 auto; padding: 1.5rem; }
+  a { color: var(--acento); }
+  a:focus, button:focus, input:focus { outline: 3px solid #0b0c0c; outline-offset: 2px; box-shadow: 0 0 0 6px #ffbf47; }
+  .saltar { position: absolute; left: -999px; } .saltar:focus { left: 1rem; top: 1rem; background:#fff; padding:.5rem; }
+  h1 { font-size: 1.8rem; line-height: 1.25; } h2 { margin-top: 2rem; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  caption { text-align: left; font-weight: 600; padding-bottom: .5rem; }
+  th, td { border: 1px solid var(--borde); padding: .5rem .6rem; text-align: left; vertical-align: top; }
+  th { background: #eef2f7; }
+  .puntaje { font-size: 3rem; font-weight: 700; margin: 0; }
+  .etiqueta { display: inline-block; font-weight: 700; padding: .1rem .5rem; border-radius: .25rem; color: #fff; }
+  .error { background: var(--error); } .advertencia { background: var(--adv); } .sugerencia { background: var(--sug); }
+  .hallazgo { border: 1px solid var(--borde); border-left-width: .5rem; padding: .75rem 1rem; margin: .75rem 0; border-radius: .25rem; }
+  .hallazgo.h-error { border-left-color: var(--error); } .hallazgo.h-advertencia { border-left-color: var(--adv); }
+  .hallazgo.h-sugerencia { border-left-color: var(--sug); }
+  .hallazgo h3 { font-size: 1.05rem; margin: .25rem 0; }
+  .meta { color: var(--suave); font-size: .95rem; }
+  button { font: inherit; background: var(--acento); color: #fff; border: 0; padding: .6rem 1.2rem; border-radius: .25rem; cursor: pointer; }
+  @media print { .no-imprimir { display: none; } }
+</style>
+</head>
+<body>
+<a class="saltar" href="#contenido">Saltar al contenido</a>
+<main id="contenido">
+{% block contenido %}{% endblock %}
+</main>
+</body>
+</html>
