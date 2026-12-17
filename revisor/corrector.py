@@ -25,7 +25,9 @@ from lxml import etree
 
 from .contraste import RESALTADOS, color_automatico, luminancia, minimo_requerido, normalizar_hex, razon_contraste
 from .ia import GeneradorAlt, generador_por_defecto
+from . import sugerencias as sug
 from .modelos import Cambio, PropuestaAlt, ResultadoCorreccion
+from .sugerencias import Aceptacion
 from .motor import (
     NS,
     W,
@@ -286,7 +288,13 @@ def corregir_titulos(documento, cuerpo, registro: _Registro) -> set:
             )
         estilos = Estilos(documento)
 
-    # 3. Jerarquía: el primer título es nivel 1 y no se saltan niveles.
+    corregir_jerarquia(documento, cuerpo, registro)
+    return convertidos
+
+
+def corregir_jerarquia(documento, cuerpo, registro: _Registro) -> None:
+    """El primer título es nivel 1 y no se saltan niveles."""
+    estilos = Estilos(documento)
     pila: list[tuple[int, int]] = []  # (nivel original, nivel nuevo)
     for parrafo in _parrafos_fuera_de_tablas(cuerpo):
         nivel = nivel_encabezado(parrafo, estilos)
@@ -310,7 +318,6 @@ def corregir_titulos(documento, cuerpo, registro: _Registro) -> set:
                 f"Un título pasó del nivel {nivel} al nivel {nuevo} para no saltar niveles.",
                 f"«{_recortar(_texto(parrafo).strip())}»",
             )
-    return convertidos
 
 
 # ---------------------------------------------------------------------------
@@ -415,6 +422,14 @@ def corregir_listas(documento, cuerpo, registro: _Registro, excluir: set) -> Non
     for bloque in bloques:
         _, _, m0 = bloque[0]
         formato, texto_nivel, inicio = _formato_lista(m0.group(1))
+        if len(bloque) == 1 and formato == "decimal":
+            # «1. Introducción» seguido de un párrafo largo es un título numerado, no una lista:
+            # se ofrece como sugerencia de título en lugar de convertirlo.
+            p0 = bloque[0][0]
+            siguiente = p0.getnext()
+            texto_siguiente = _texto(siguiente).strip() if siguiente is not None and siguiente.tag == W + "p" else ""
+            if sug._parece_titulo_suelto(_texto(p0).strip(), texto_siguiente):
+                continue
         num_id = _nueva_numeracion(documento, formato, texto_nivel, inicio)
         for parrafo, _, m in bloque:
             _quitar_prefijo(parrafo, len(m.group(0)))
@@ -780,11 +795,14 @@ def corregir_docx(
     titulo: str | None = None,
     idioma: str | None = None,
     alt_revisados: dict[int, AltRevisado] | None = None,
+    sugerencias: str | dict[str, Aceptacion] = "recomendadas",
 ) -> tuple[bytes, ResultadoCorreccion]:
     """Corrige un .docx y devuelve (documento corregido, resultado con informe de antes y después).
 
     generador: quien propone texto alternativo (por defecto Claude si hay ANTHROPIC_API_KEY; None para no usar IA).
     alt_revisados: textos alternativos confirmados por una persona, por número de imagen; tienen prioridad sobre la IA.
+    sugerencias: "recomendadas" aplica las sugerencias recomendadas, "ninguna" no aplica ninguna, y un
+        diccionario {id: Aceptacion} aplica exactamente las que la persona aceptó en la pantalla de revisión.
     """
     if isinstance(archivo, bytes):
         datos = archivo
@@ -814,6 +832,26 @@ def corregir_docx(
     corregir_listas(documento, cuerpo, registro, excluir=convertidos)
     corregir_tablas(cuerpo, registro)
     imagenes = corregir_imagenes(documento, registro, generador, codigo_idioma, alt_revisados)
+    propuestas = sug.calcular(documento, cuerpo, generador, codigo_idioma)
+    if sugerencias == "recomendadas":
+        aceptadas = {s.id: Aceptacion(valor=s.valor, nivel=s.nivel, fragmento=s.fragmento) for s in propuestas if s.recomendada}
+    elif isinstance(sugerencias, dict):
+        aceptadas = sugerencias
+    else:
+        aceptadas = {}
+    aplicadas = set(
+        sug.aplicar(
+            documento, cuerpo, aceptadas, registro, _estilo_titulo, _poner_estilo,
+            sug.insertar_caption_factory(_insertar_antes, _DESPUES_DE_CAPTION),
+        )
+    )
+    if any(a.startswith("titulo-") for a in aplicadas):
+        corregir_jerarquia(documento, cuerpo, registro)
+    for s in propuestas:
+        s.aplicada = s.id in aplicadas
+        a = aceptadas.get(s.id)
+        if a is not None and s.aplicada:  # muestra el valor que de verdad se aplicó
+            s.valor, s.nivel = a.valor if a.valor is not None else s.valor, a.nivel or s.nivel
     corregir_contraste(documento, cuerpo, registro)
     corregir_titulo_documento(documento, cuerpo, registro, nombre, titulo)
 
@@ -830,6 +868,7 @@ def corregir_docx(
         despues=despues,
         cambios=registro.cambios,
         imagenes=imagenes,
+        sugerencias=propuestas,
         ia_disponible=generador is not None,
         modelo_ia=getattr(generador, "modelo", None),
     )

@@ -8,7 +8,7 @@ Motor {{ r.despues.version_motor }}</p>
 <h2>Resultado</h2>
 <table>
   <caption>Antes y después de la corrección</caption>
-  <thead><tr><th scope="col">Indicador</th><th scope="col">Antes</th><th scope="col">Después</th></tr></thead>
+  <thead><tr><th scope="col">Indicador</th><th scope="col">Antes</th><th scope="col">Después{% if r.sugerencias %} (con las sugerencias marcadas){% endif %}</th></tr></thead>
   <tbody>
     <tr><th scope="row">Puntaje (de 100)</th><td>{{ r.antes.puntaje }}</td><td><strong>{{ r.despues.puntaje }}</strong></td></tr>
     <tr><th scope="row">Errores WCAG 2.1 AA</th><td>{{ errores_antes }}</td><td><strong>{{ errores_despues }}</strong></td></tr>
@@ -21,6 +21,33 @@ Motor {{ r.despues.version_motor }}</p>
 <form action="/corregir/descargar" method="post">
   <input type="hidden" name="original" value="{{ original_b64 }}">
   <input type="hidden" name="nombre" value="{{ r.archivo }}">
+
+  {% if r.sugerencias %}
+  <h2>Sugerencias para aceptar ({{ r.sugerencias | length }})</h2>
+  <p>Estas correcciones dependen del sentido del texto, así que te las proponemos ya marcadas. <strong>Si están bien,
+  no tienes que hacer nada: solo descarga.</strong> Desmarca las que no quieras o ajusta el valor.</p>
+  <p class="no-imprimir"><button type="button" class="secundario" onclick="marcar(true)">Marcar todas</button>
+     <button type="button" class="secundario" onclick="marcar(false)">Desmarcar todas</button></p>
+  {% for s in r.sugerencias %}
+  <div class="propuesta">
+    <input type="hidden" name="fragmento_{{ s.id }}" value="{{ s.fragmento or '' }}" {% if s.fragmento is none %}disabled{% endif %}>
+    <p><input type="checkbox" class="acepta" id="acepta_{{ s.id }}" name="acepta_{{ s.id }}" value="1" {% if s.aplicada %}checked{% endif %}>
+       <label for="acepta_{{ s.id }}"><strong>{{ s.descripcion }}</strong>{% if s.fragmento %}: «{{ s.fragmento }}»{% endif %}</label>
+       {% if s.origen == "ia" %}<span class="meta">(propuesta por IA)</span>{% endif %}</p>
+    {% if s.tipo == "titulo" %}
+      <p class="sangria"><label for="nivel_{{ s.id }}">Nivel</label>
+      <select id="nivel_{{ s.id }}" name="nivel_{{ s.id }}">
+        {% for n in range(1, 4) %}<option value="{{ n }}" {% if s.nivel == n %}selected{% endif %}>Título {{ n }}</option>{% endfor %}
+      </select></p>
+    {% elif s.valor is not none %}
+      <p class="sangria"><label for="valor_{{ s.id }}">Texto</label><br>
+      <input id="valor_{{ s.id }}" name="valor_{{ s.id }}" type="text" value="{{ s.valor }}" maxlength="200" style="width:100%;font:inherit;padding:.3rem"></p>
+    {% endif %}
+    {% if s.nota %}<p class="sangria meta">{{ s.nota }}</p>{% endif %}
+  </div>
+  {% endfor %}
+  <script>function marcar(v){document.querySelectorAll('input.acepta').forEach(function(c){c.checked=v;});}</script>
+  {% endif %}
 
   {% if r.imagenes %}
   <h2>Texto alternativo de las imágenes</h2>

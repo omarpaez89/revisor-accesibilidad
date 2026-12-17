@@ -19,7 +19,8 @@ def main() -> int:
     p.add_argument("--json", action="store_true", help="Imprime el resultado completo en JSON")
     p.add_argument("--corregir", type=Path, metavar="SALIDA.docx", help="Guarda aquí el documento corregido")
     p.add_argument("--titulo", help="Título del documento corregido (por defecto, el primer título)")
-    p.add_argument("--sin-ia", action="store_true", help="No proponer texto alternativo con IA")
+    p.add_argument("--sin-ia", action="store_true", help="No usar IA (texto alternativo, títulos, enlaces)")
+    p.add_argument("--sin-sugerencias", action="store_true", help="No aplicar las sugerencias recomendadas (títulos, títulos de tabla, enlaces)")
     args = p.parse_args()
     datos = args.documento.read_bytes()
 
@@ -27,6 +28,7 @@ def main() -> int:
         from .corrector import corregir_docx
 
         opciones = {"generador": None} if args.sin_ia else {}
+        opciones["sugerencias"] = "ninguna" if args.sin_sugerencias else "recomendadas"
         try:
             corregido, resultado = corregir_docx(datos, args.documento.name, titulo=args.titulo, **opciones)
         except DocumentoInvalido as exc:

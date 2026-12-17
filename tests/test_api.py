@@ -84,3 +84,24 @@ def test_revision_y_descarga(monkeypatch):
 def test_descargar_sin_original():
     r = cliente.post("/corregir/descargar", data={"original": "%%%"})
     assert r.status_code == 400
+
+
+def test_descarga_con_sugerencias_desmarcadas(monkeypatch):
+    import base64
+    import io
+
+    from docx import Document
+    from test_corrector import documento_sin_formato, niveles
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    original = documento_sin_formato()
+    r = cliente.post("/corregir/revision", files={"archivo": ("plan.docx", original, DOCX)})
+    assert 'name="acepta_titulo-0"' in r.text and "Sugerencias para aceptar" in r.text
+    r = cliente.post(
+        "/corregir/descargar",
+        data={"original": base64.b64encode(original).decode(), "nombre": "plan.docx",
+              "acepta_titulo-0": "1", "nivel_titulo-0": "1", "fragmento_titulo-0": "Plan de acción 2027"},
+    )
+    assert r.status_code == 200
+    assert niveles(r.content) == [(1, "Plan de acción 2027")]
+    Document(io.BytesIO(r.content))

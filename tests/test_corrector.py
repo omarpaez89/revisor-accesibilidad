@@ -213,3 +213,96 @@ def test_generador_claude_tolera_rechazo():
 
     g = GeneradorClaude(cliente=SimpleNamespace(beta=SimpleNamespace(messages=Mensajes())))
     assert g.describir(png(), "image/png", "", "es") is None
+
+
+# ---------------------------------------------------------------------------
+# Sugerencias para aceptar
+# ---------------------------------------------------------------------------
+
+
+def documento_sin_formato() -> bytes:
+    """Documento sin estilos ni negritas: los títulos son solo líneas cortas."""
+    doc = Document()
+    idioma(doc, "es-CO")
+    doc.core_properties.title = "Plan"
+    for t in ["Plan de acción 2027", TEXTO, "1. Introducción", TEXTO, "Objetivos", TEXTO, "", "", "", "", "Atentamente,", "Ana Pérez"]:
+        doc.add_paragraph(t)
+    return a_bytes(doc)
+
+
+def test_sugiere_titulos_si_no_hay_ninguno():
+    datos, r = corregir_docx(documento_sin_formato(), generador=None)
+    titulos = [s for s in r.sugerencias if s.tipo == "titulo"]
+    assert [(s.fragmento, s.nivel) for s in titulos] == [
+        ("Plan de acción 2027", 1), ("1. Introducción", 1), ("Objetivos", 2)
+    ]
+    assert all(s.aplicada for s in titulos)
+    assert niveles(datos) == [(1, "Plan de acción 2027"), (1, "1. Introducción"), (2, "Objetivos")]
+    assert "sin-encabezados" not in reglas(r.despues)
+    assert "lista-manual" not in reglas(r.despues)  # «1. Introducción» no se volvió lista
+    vacios = next(s for s in r.sugerencias if s.tipo == "parrafos-vacios")
+    assert not vacios.recomendada and not vacios.aplicada
+
+
+def test_solo_se_aplica_lo_aceptado():
+    from revisor.sugerencias import Aceptacion
+
+    datos, r = corregir_docx(
+        documento_sin_formato(),
+        generador=None,
+        sugerencias={
+            "titulo-0": Aceptacion(nivel=1, fragmento="Plan de acción 2027"),
+            "titulo-4": Aceptacion(nivel=3, fragmento="Objetivos"),  # nivel editado: se normaliza la jerarquía
+            "parrafos-vacios": Aceptacion(),
+        },
+    )
+    assert niveles(datos) == [(1, "Plan de acción 2027"), (2, "Objetivos")]
+    assert "parrafos-vacios-repetidos" not in reglas(r.despues)
+
+
+def test_aceptacion_no_se_aplica_si_el_parrafo_cambio():
+    from revisor.sugerencias import Aceptacion
+
+    datos, _ = corregir_docx(
+        documento_sin_formato(), generador=None, sugerencias={"titulo-1": Aceptacion(nivel=1, fragmento="Otro texto")}
+    )
+    assert niveles(datos) == []
+
+
+def test_sugerencias_con_ia():
+    class IAEstructura(IAFalsa):
+        def estructurar(self, parrafos, idioma):
+            self.recibidos = parrafos
+            return [(0, 1), (4, 2)]
+
+        def textos_enlace(self, enlaces, idioma):
+            return {i: "sitio web del MinTIC" for i, *_ in enlaces}
+
+    ia = IAEstructura()
+    datos, r = corregir_docx(documento_sin_formato(), generador=ia)
+    assert [s.fragmento for s in r.sugerencias if s.tipo == "titulo"] == ["Plan de acción 2027", "Objetivos"]
+    assert {s.origen for s in r.sugerencias if s.tipo == "titulo"} == {"ia"}
+    assert ia.recibidos[0] == (0, "Plan de acción 2027")
+
+    _, r2 = corregir_docx(documento_con_problemas(), generador=ia)
+    enlace = next(s for s in r2.sugerencias if s.tipo == "enlace")
+    assert enlace.valor == "sitio web del MinTIC" and enlace.aplicada
+    assert "enlace-generico" not in reglas(r2.despues)
+
+
+def test_titulo_de_tabla_sugerido():
+    doc = Document()
+    idioma(doc, "es-CO")
+    doc.add_heading("Metas", level=1)
+    tabla = doc.add_table(rows=2, cols=2)
+    tabla.cell(0, 0).text, tabla.cell(0, 1).text = "Programa", "Meta"
+    _, r = corregir_docx(a_bytes(doc), generador=None)
+    s = next(s for s in r.sugerencias if s.tipo == "tabla-titulo")
+    assert s.valor == "Tabla 1: Programa, Meta" and s.aplicada
+    assert "tabla-sin-descripcion" not in reglas(r.despues)
+
+
+def test_sin_sugerencias():
+    _, r = corregir_docx(documento_sin_formato(), generador=None, sugerencias="ninguna")
+    assert "sin-encabezados" in reglas(r.despues)
+    assert not any(s.aplicada for s in r.sugerencias)

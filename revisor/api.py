@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from . import __version__
 from .corrector import AltRevisado, corregir_docx
+from .sugerencias import Aceptacion
 from .informe import correccion_html, informe_html, pagina_inicio
 from .modelos import Informe, ResultadoCorreccion
 from .motor import DocumentoInvalido, revisar_docx
@@ -94,8 +95,11 @@ def _respuesta_docx(datos: bytes, resultado: ResultadoCorreccion) -> Response:
     )
 
 
-def _opciones_ia(usar_ia: bool) -> dict:
-    return {} if usar_ia else {"generador": None}
+def _opciones(usar_ia: bool, aplicar_sugerencias: bool) -> dict:
+    opciones: dict = {"sugerencias": "recomendadas" if aplicar_sugerencias else "ninguna"}
+    if not usar_ia:
+        opciones["generador"] = None
+    return opciones
 
 
 @app.post(
@@ -107,9 +111,12 @@ def _opciones_ia(usar_ia: bool) -> dict:
 async def corregir(
     archivo: UploadFile = File(...),
     titulo: str | None = Form(None, description="Título del documento; si se omite se toma del primer título"),
-    usar_ia: bool = Form(True, description="Proponer texto alternativo de imágenes con IA"),
+    usar_ia: bool = Form(True, description="Usar IA para texto alternativo, títulos y enlaces"),
+    aplicar_sugerencias: bool = Form(True, description="Aplicar también las sugerencias recomendadas (títulos, títulos de tabla, enlaces)"),
 ) -> Response:
-    datos, resultado = _corregir(await _leer(archivo), archivo.filename, titulo=titulo or None, **_opciones_ia(usar_ia))
+    datos, resultado = _corregir(
+        await _leer(archivo), archivo.filename, titulo=titulo or None, **_opciones(usar_ia, aplicar_sugerencias)
+    )
     return _respuesta_docx(datos, resultado)
 
 
@@ -122,8 +129,11 @@ async def corregir_json(
     archivo: UploadFile = File(...),
     titulo: str | None = Form(None),
     usar_ia: bool = Form(True),
+    aplicar_sugerencias: bool = Form(True),
 ) -> ResultadoConDocumento:
-    datos, resultado = _corregir(await _leer(archivo), archivo.filename, titulo=titulo or None, **_opciones_ia(usar_ia))
+    datos, resultado = _corregir(
+        await _leer(archivo), archivo.filename, titulo=titulo or None, **_opciones(usar_ia, aplicar_sugerencias)
+    )
     return ResultadoConDocumento(**resultado.model_dump(), documento_base64=base64.b64encode(datos).decode("ascii"))
 
 
@@ -157,8 +167,25 @@ async def corregir_descargar(request: Request) -> Response:
                 texto=str(formulario.get(clave, ""))[:1000],
                 decorativa=formulario.get(f"decorativa_{n}") is not None,
             )
+    aceptadas: dict[str, Aceptacion] = {}
+    for clave in formulario.keys():
+        if clave.startswith("acepta_"):
+            sid = clave[len("acepta_"):]
+            nivel = str(formulario.get(f"nivel_{sid}", ""))
+            valor = formulario.get(f"valor_{sid}")
+            fragmento = formulario.get(f"fragmento_{sid}")
+            aceptadas[sid] = Aceptacion(
+                valor=str(valor)[:300] if valor is not None else None,
+                nivel=int(nivel) if nivel.isdigit() else None,
+                fragmento=str(fragmento) if fragmento is not None else None,
+            )
     titulo = str(formulario.get("titulo", "")).strip() or None
     datos, resultado = _corregir(
-        original, str(formulario.get("nombre", "")) or None, titulo=titulo, generador=None, alt_revisados=revisados
+        original,
+        str(formulario.get("nombre", "")) or None,
+        titulo=titulo,
+        generador=None,
+        alt_revisados=revisados,
+        sugerencias=aceptadas,
     )
     return _respuesta_docx(datos, resultado)

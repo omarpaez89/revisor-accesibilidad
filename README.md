@@ -24,6 +24,19 @@ Cada cambio queda listado en el resultado. Los marcados «Revisar» se basan en 
 confirmarlos. Lo que no se corrige solo (celdas combinadas, enlaces «clic aquí», cuadros de texto, párrafos
 vacíos) queda en «Lo que queda por corregir a mano», con la recomendación.
 
+### Sugerencias para aceptar con un clic
+
+Lo que depende del sentido del texto se propone ya marcado en la pantalla de revisión; si está bien, basta con descargar:
+
+| Sugerencia | Cómo se propone | Marcada por defecto |
+|---|---|---|
+| Títulos en documentos sin ningún título | IA (lee los párrafos con su formato) o, sin IA, líneas cortas que introducen un bloque de texto («1. Introducción», «OBJETIVOS») | Sí, con el nivel editable |
+| Título de tablas | «Tabla N: encabezado1, encabezado2», editable | Sí |
+| Enlaces «clic aquí», «ver más» | IA, a partir del párrafo y la dirección | Sí |
+| Párrafos vacíos usados como espacio | Deja uno en cada lugar | No (puede mover contenido de página) |
+
+`/corregir` y la línea de comandos aplican las recomendadas; `aplicar_sugerencias=false` o `--sin-sugerencias` las omite.
+
 ### Texto alternativo con IA
 
 Si el servidor tiene `ANTHROPIC_API_KEY`, cada imagen que lo necesita se envía a Claude (modelo
@@ -67,7 +80,7 @@ uvicorn revisor.api:app --reload
 python -m revisor documento.docx --html informe.html
 python -m revisor documento.docx --json
 python -m revisor documento.docx --corregir documento-accesible.docx --html antes-despues.html
-python -m revisor documento.docx --corregir documento-accesible.docx --sin-ia
+python -m revisor documento.docx --corregir documento-accesible.docx --sin-ia --sin-sugerencias
 
 # Pruebas
 pytest
@@ -79,7 +92,7 @@ pytest
 |---|---|---|
 | `POST` | `/revisar` (campo `archivo`) | Informe en JSON |
 | `POST` | `/revisar/informe` (campo `archivo`) | Informe en HTML accesible, listo para imprimir a PDF |
-| `POST` | `/corregir` (campos `archivo`, `titulo`, `usar_ia`) | Documento `.docx` corregido; cabeceras `X-Puntaje-Antes`, `X-Puntaje-Despues`, `X-Cumple-AA` |
+| `POST` | `/corregir` (campos `archivo`, `titulo`, `usar_ia`, `aplicar_sugerencias`) | Documento `.docx` corregido; cabeceras `X-Puntaje-Antes`, `X-Puntaje-Despues`, `X-Cumple-AA` |
 | `POST` | `/corregir/json` (mismos campos) | Cambios, informe antes y después, propuestas de texto alternativo y documento en base64 |
 | `POST` | `/corregir/revision` (campo `archivo`) | Pantalla HTML de revisión: antes/después, cambios, textos alternativos editables y botón de descarga |
 | `POST` | `/corregir/descargar` | Lo envía la pantalla de revisión; aplica los textos revisados y descarga el `.docx` |
@@ -93,7 +106,8 @@ Límite: 20 MB por archivo, solo `.docx`. Los archivos se procesan en memoria y 
 revisor/
   motor.py        verificaciones y cálculo del puntaje
   corrector.py    corrección automática del .docx
-  ia.py           texto alternativo propuesto con Claude
+  sugerencias.py  correcciones que la persona acepta con un clic
+  ia.py           texto alternativo, títulos y enlaces propuestos con Claude
   contraste.py    fórmula de contraste WCAG
   criterios.py    catálogo de criterios WCAG 2.1 / NTC 5854
   modelos.py      modelos del informe (Pydantic)

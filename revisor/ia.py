@@ -52,6 +52,57 @@ _ESQUEMA = {
     "additionalProperties": False,
 }
 
+_SISTEMA_ESTRUCTURA = (
+    "Eres especialista en accesibilidad de documentos (WCAG 2.1, criterio 1.3.1). Recibes los párrafos de un "
+    "documento Word que no usa estilos de título, numerados entre corchetes, con marcas de formato como "
+    "[negrita] o [16 pt]. Indica cuáles son títulos o subtítulos de sección y su nivel (1 para el título "
+    "principal o las secciones mayores, 2 para subsecciones, 3 para el siguiente nivel). No marques como "
+    "título frases del cuerpo, elementos de listas, firmas, fechas, saludos, destinatarios ni leyendas de "
+    "tablas o figuras. Si el documento no tiene títulos, devuelve una lista vacía. El documento está en {idioma}."
+)
+
+_ESQUEMA_ESTRUCTURA = {
+    "type": "object",
+    "properties": {
+        "titulos": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"indice": {"type": "integer"}, "nivel": {"type": "integer"}},
+                "required": ["indice", "nivel"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["titulos"],
+    "additionalProperties": False,
+}
+
+_SISTEMA_ENLACES = (
+    "Eres especialista en accesibilidad (WCAG 2.1, criterio 2.4.4). Recibes enlaces de un documento cuyo texto "
+    "no dice a dónde llevan («clic aquí», «ver más»...), con su dirección y el párrafo donde están. Para cada "
+    "uno propone un texto de enlace corto (2 a 8 palabras, en {idioma}) que describa el destino, para "
+    "reemplazar solo las palabras del enlace dentro de la frase. Usa la información del párrafo y de la "
+    "dirección; no inventes nombres de documentos que no aparezcan."
+)
+
+_ESQUEMA_ENLACES = {
+    "type": "object",
+    "properties": {
+        "enlaces": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"indice": {"type": "integer"}, "texto": {"type": "string"}},
+                "required": ["indice", "texto"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["enlaces"],
+    "additionalProperties": False,
+}
+
 _NOMBRES_IDIOMA = {"es": "español", "en": "inglés"}
 
 
@@ -119,46 +170,87 @@ class GeneradorClaude:
             "Propón el texto alternativo de esta imagen del documento."
             + (f"\n\nTexto cercano a la imagen en el documento:\n«{contexto[:1500]}»" if contexto else "")
         )
-        try:
-            respuesta = self._cliente.beta.messages.create(
-                model=self.modelo,
-                max_tokens=2000,
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-                system=_SISTEMA.format(idioma=nombre_idioma),
-                output_config={"effort": "medium", "format": {"type": "json_schema", "schema": _ESQUEMA}},
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "image",
-                                "source": {
-                                    "type": "base64",
-                                    "media_type": tipo,
-                                    "data": base64.standard_b64encode(datos).decode("ascii"),
-                                },
-                            },
-                            {"type": "text", "text": pedido},
-                        ],
-                    }
-                ],
-            )
-        except self._anthropic.APIError as exc:
-            log.warning("No se pudo generar texto alternativo con IA: %s", exc)
-            return None
-        if respuesta.stop_reason in ("refusal", "max_tokens"):
-            return None
-        texto = next((b.text for b in respuesta.content if b.type == "text"), "")
-        try:
-            datos_json = json.loads(texto)
-        except json.JSONDecodeError:
+        contenido = [
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": tipo, "data": base64.standard_b64encode(datos).decode("ascii")},
+            },
+            {"type": "text", "text": pedido},
+        ]
+        datos_json = self._json(_SISTEMA.format(idioma=nombre_idioma), contenido, _ESQUEMA)
+        if datos_json is None:
             return None
         alt = " ".join(str(datos_json.get("texto_alternativo", "")).split())[:MAX_ALT]
         decorativa = bool(datos_json.get("decorativa"))
         if not alt and not decorativa:
             return None
-        return DescripcionIA(texto=alt, decorativa=decorativa, modelo=getattr(respuesta, "model", self.modelo))
+        return DescripcionIA(texto=alt, decorativa=decorativa, modelo=self.modelo)
+
+    def _json(self, sistema: str, contenido, esquema: dict, max_tokens: int = 4000) -> dict | None:
+        """Una petición con salida estructurada; None si falla, se rechaza o no es JSON válido."""
+        try:
+            respuesta = self._cliente.beta.messages.create(
+                model=self.modelo,
+                max_tokens=max_tokens,
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+                system=sistema,
+                output_config={"effort": "medium", "format": {"type": "json_schema", "schema": esquema}},
+                messages=[{"role": "user", "content": contenido}],
+            )
+        except self._anthropic.APIError as exc:
+            log.warning("Fallo la petición a la IA: %s", exc)
+            return None
+        if respuesta.stop_reason in ("refusal", "max_tokens"):
+            return None
+        texto = next((b.text for b in respuesta.content if b.type == "text"), "")
+        try:
+            datos = json.loads(texto)
+        except json.JSONDecodeError:
+            return None
+        return datos if isinstance(datos, dict) else None
+
+    def estructurar(self, parrafos: list[tuple[int, str]], idioma: str) -> list[tuple[int, int]] | None:
+        """Propone qué párrafos son títulos y su nivel. parrafos: (índice, texto con marcas de formato)."""
+        lista = "\n".join(f"[{i}] {t[:200]}" for i, t in parrafos[:400])
+        datos = self._json(
+            _SISTEMA_ESTRUCTURA.format(idioma=_NOMBRES_IDIOMA.get((idioma or "es")[:2].lower(), "español")),
+            f"Párrafos del documento, en orden:\n{lista}",
+            _ESQUEMA_ESTRUCTURA,
+        )
+        if datos is None:
+            return None
+        validos = {i for i, _ in parrafos}
+        resultado = []
+        for t in datos.get("titulos", []):
+            try:
+                i, n = int(t["indice"]), int(t["nivel"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if i in validos and 1 <= n <= 6:
+                resultado.append((i, n))
+        return sorted(set(resultado))
+
+    def textos_enlace(self, enlaces: list[tuple[int, str, str, str]], idioma: str) -> dict[int, str] | None:
+        """Propone texto descriptivo para enlaces genéricos. enlaces: (índice, texto actual, url, párrafo)."""
+        lista = "\n".join(f"[{i}] enlace «{t}» → {u}\n    párrafo: «{p[:300]}»" for i, t, u, p in enlaces[:50])
+        datos = self._json(
+            _SISTEMA_ENLACES.format(idioma=_NOMBRES_IDIOMA.get((idioma or "es")[:2].lower(), "español")),
+            lista,
+            _ESQUEMA_ENLACES,
+        )
+        if datos is None:
+            return None
+        validos = {i for i, *_ in enlaces}
+        resultado = {}
+        for e in datos.get("enlaces", []):
+            try:
+                i, texto = int(e["indice"]), " ".join(str(e["texto"]).split())
+            except (KeyError, TypeError, ValueError):
+                continue
+            if i in validos and 2 <= len(texto) <= 120:
+                resultado[i] = texto
+        return resultado
 
 
 def generador_por_defecto() -> GeneradorAlt | None:

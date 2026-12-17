@@ -81,6 +81,23 @@ class PropuestaAlt(BaseModel):
     contexto: str | None = None
 
 
+class Sugerencia(BaseModel):
+    """Corrección que conviene que una persona acepte con un clic (puede editar el valor antes)."""
+
+    id: str = Field(description="Identificador estable dentro del documento, p. ej. 'titulo-12'")
+    tipo: str = Field(description="titulo | tabla-titulo | enlace | parrafos-vacios")
+    categoria: str
+    criterio: str
+    descripcion: str
+    fragmento: str | None = Field(default=None, description="Texto del documento al que se refiere")
+    valor: str | None = Field(default=None, description="Texto propuesto (editable)")
+    nivel: int | None = Field(default=None, description="Nivel de título propuesto (editable)")
+    origen: str = Field(description="'ia' o 'heuristica'")
+    recomendada: bool = Field(description="Si aparece marcada por defecto")
+    aplicada: bool = False
+    nota: str | None = None
+
+
 class ResultadoCorreccion(BaseModel):
     archivo: str
     archivo_corregido: str
@@ -88,5 +105,6 @@ class ResultadoCorreccion(BaseModel):
     despues: Informe
     cambios: list[Cambio]
     imagenes: list[PropuestaAlt]
+    sugerencias: list[Sugerencia] = []
     ia_disponible: bool
     modelo_ia: str | None = None
