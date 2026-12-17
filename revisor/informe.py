@@ -50,6 +50,7 @@ def correccion_html(resultado: ResultadoCorreccion, original: bytes) -> str:
         errores_despues=errores_despues,
         por_revisar=sum(c.revisar for c in resultado.cambios),
         resumen=list(zip(resultado.antes.resumen, resultado.despues.resumen)),
+        sugerencias_por_regla={s.regla: s for s in reversed(resultado.sugerencias)},
     )
 
 

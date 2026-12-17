@@ -29,7 +29,7 @@ Motor {{ r.despues.version_motor }}</p>
   <p class="no-imprimir"><button type="button" class="secundario" onclick="marcar(true)">Marcar todas</button>
      <button type="button" class="secundario" onclick="marcar(false)">Desmarcar todas</button></p>
   {% for s in r.sugerencias %}
-  <div class="propuesta">
+  <div class="propuesta" id="s-{{ s.id }}">
     <input type="hidden" name="fragmento_{{ s.id }}" value="{{ s.fragmento or '' }}" {% if s.fragmento is none %}disabled{% endif %}>
     <p><input type="checkbox" class="acepta" id="acepta_{{ s.id }}" name="acepta_{{ s.id }}" value="1" {% if s.aplicada %}checked{% endif %}>
        <label for="acepta_{{ s.id }}"><strong>{{ s.descripcion }}</strong>{% if s.fragmento %}: «{{ s.fragmento }}»{% endif %}</label>
@@ -66,7 +66,7 @@ Motor {{ r.despues.version_motor }}</p>
     {% if p.contexto %}<p class="meta">Texto cercano: «{{ p.contexto }}»</p>{% endif %}
     <p>
       <label for="alt_{{ p.numero }}">Texto alternativo
-      {% if p.origen == "ia" %}(propuesto por IA, revísalo){% elif p.origen == "pendiente" %}(no se pudo generar, escríbelo){% endif %}</label><br>
+      {% if p.origen == "ia" %}(propuesto por IA, revísalo){% elif p.origen == "leyenda" %}(tomado de la leyenda de la figura){% elif p.origen == "contexto" %}(provisional, sin IA: describe lo que muestra la imagen){% elif p.origen == "pendiente" %}(no se pudo generar, escríbelo){% endif %}</label><br>
       <textarea id="alt_{{ p.numero }}" name="alt_{{ p.numero }}" rows="3" maxlength="250" style="width:100%;font:inherit">{{ p.alt_propuesto }}</textarea>
     </p>
     <p><input type="checkbox" id="decorativa_{{ p.numero }}" name="decorativa_{{ p.numero }}" value="1" {% if p.decorativa %}checked{% endif %}>
@@ -95,8 +95,9 @@ Motor {{ r.despues.version_motor }}</p>
 {% endfor %}
 </ul>
 
-<h2>Lo que queda por corregir a mano ({{ r.despues.hallazgos | length }})</h2>
-{% if not r.despues.hallazgos %}<p>La revisión automática no encontró nada más.</p>{% endif %}
+<h2>Lo que queda pendiente ({{ r.despues.hallazgos | length }})</h2>
+{% if not r.despues.hallazgos %}<p>La revisión automática no encontró nada más.</p>
+{% else %}<p>Esto es lo que seguiría apareciendo si descargas con las opciones de arriba tal como están.</p>{% endif %}
 {% for h in r.despues.hallazgos %}
 {% set c = criterios[h.criterio] %}
 <section class="hallazgo h-{{ h.severidad.value }}" aria-labelledby="p{{ loop.index }}">
@@ -105,7 +106,10 @@ Motor {{ r.despues.version_motor }}</p>
   <h3 id="p{{ loop.index }}">{{ h.mensaje }}</h3>
   {% if h.ubicacion %}<p><strong>Dónde:</strong> {{ h.ubicacion }}</p>{% endif %}
   {% if h.fragmento %}<p><strong>Texto:</strong> {{ h.fragmento }}</p>{% endif %}
-  <p><strong>Cómo corregirlo:</strong> {{ h.recomendacion }}</p>
+  {% set s = sugerencias_por_regla.get(h.regla) %}
+  {% if s %}<p><strong>Hay una sugerencia para esto:</strong> <a href="#s-{{ s.id }}">{{ s.descripcion }}</a>{% if not s.aplicada %} (está sin marcar){% endif %}.</p>
+  {% elif h.categoria == "Imágenes" %}<p><strong>Corrígelo arriba,</strong> en «Texto alternativo de las imágenes».</p>
+  {% else %}<p><strong>Cómo corregirlo:</strong> {{ h.recomendacion }}</p>{% endif %}
   <p class="meta">Criterio <a href="{{ c.url }}">WCAG 2.1 {{ c.numeral }} {{ c.nombre }}</a> (nivel {{ c.nivel }}) · {{ c.ntc5854 }}</p>
 </section>
 {% endfor %}

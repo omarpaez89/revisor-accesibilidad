@@ -214,7 +214,8 @@ def _runs_con_texto(parrafo) -> Iterable:
 # ---------------------------------------------------------------------------
 
 _TITULOS_GENERICOS = re.compile(
-    r"^(documento\s*\d*|document\s*\d*|sin t[íi]tulo|untitled|microsoft word.*|plantilla.*|t[íi]tulo|title)$",
+    r"^(documento\s*\d*|document\s*\d*|sin t[íi]tulo|untitled|microsoft word.*|(microsoft\s+)?word\s+document|"
+    r"documento\s+(de\s+)?(microsoft\s+)?word|plantilla.*|t[íi]tulo|title)$",
     re.IGNORECASE,
 )
 

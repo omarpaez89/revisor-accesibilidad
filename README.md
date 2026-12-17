@@ -26,14 +26,27 @@ vacíos) queda en «Lo que queda por corregir a mano», con la recomendación.
 
 ### Sugerencias para aceptar con un clic
 
-Lo que depende del sentido del texto se propone ya marcado en la pantalla de revisión; si está bien, basta con descargar:
+Todo lo que el revisor encuentra y no se corrige solo llega como una propuesta concreta en la pantalla de
+revisión. Las seguras van marcadas (basta con descargar); las que pueden cambiar el diseño van sin marcar.
 
-| Sugerencia | Cómo se propone | Marcada por defecto |
+| Hallazgo | Sugerencia | Marcada |
 |---|---|---|
-| Títulos en documentos sin ningún título | IA (lee los párrafos con su formato) o, sin IA, líneas cortas que introducen un bloque de texto («1. Introducción», «OBJETIVOS») | Sí, con el nivel editable |
-| Título de tablas | «Tabla N: encabezado1, encabezado2», editable | Sí |
-| Enlaces «clic aquí», «ver más» | IA, a partir del párrafo y la dirección | Sí |
-| Párrafos vacíos usados como espacio | Deja uno en cada lugar | No (puede mover contenido de página) |
+| Sin estilos de título | IA, o líneas cortas que introducen un bloque de texto (también elementos sueltos de una lista numerada de Word, «1. Servicios»); si no hay ninguna, el primer párrafo o insertar un «Título 1» | Sí, nivel editable |
+| «1. Introducción» escrito a mano junto a títulos | Convertirlo en título en vez de lista | Sí |
+| Título de más de 150 caracteres | Dejar la primera frase como título y el resto como párrafo | Sí (o pasar a texto normal, sin marcar) |
+| Tabla sin título | «Tabla N: encabezados», editable | Sí |
+| Encabezado de tabla vacío | Nombres «Concepto», «Columna N», editables | Sí |
+| Enlace «clic aquí» o URL larga visible | IA, o texto deducido de la dirección («Resolución 1519 2020 (PDF)») | Sí |
+| Texto alternativo de más de 250 caracteres | Primera frase | Sí |
+| Cuadros de texto | Pasar su texto al cuerpo en el mismo lugar | Sí |
+| Celdas combinadas | Separarlas repitiendo el texto | No |
+| Tablas anidadas | Ponerlas debajo de la tabla principal | No |
+| Tabla de una fila o columna | Pasar su contenido a párrafos | No |
+| Imagen flotante | Ponerla en línea con el texto | No |
+| Párrafos vacíos repetidos | Dejar uno en cada lugar | No |
+
+Sin IA, las imágenes reciben su leyenda («Figura 1. …») como texto alternativo o, si no tienen, uno
+provisional con el título de su sección, marcado para revisar.
 
 `/corregir` y la línea de comandos aplican las recomendadas; `aplicar_sugerencias=false` o `--sin-sugerencias` las omite.
 

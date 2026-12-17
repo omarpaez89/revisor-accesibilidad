@@ -573,6 +573,40 @@ def _motivo_alt(img: _Imagen) -> str | None:
     return None
 
 
+_RE_LEYENDA = re.compile(
+    r"^(figura|fig\.|gr[áa]fic[oa]|imagen|ilustraci[óo]n|mapa|foto(graf[íi]a)?|diagrama|esquema|logo)\s*\d*[\.:\-–]?\s*",
+    re.IGNORECASE,
+)
+
+
+def _leyenda(elemento) -> str | None:
+    """Texto de la leyenda («Figura 1. ...») que sigue o precede a la imagen, sin el rótulo."""
+    parrafo = next(iter(_xp(elemento, "ancestor::w:p[1]")), None)
+    if parrafo is None:
+        return None
+    for vecino in (parrafo.getnext(), parrafo.getprevious()):
+        if vecino is None or vecino.tag != W + "p":
+            continue
+        texto = _texto(vecino).strip()
+        m = _RE_LEYENDA.match(texto)
+        if m and len(texto) <= 250:
+            resto = texto[m.end():].strip()
+            if len(resto) >= 5:
+                return resto[:1].upper() + resto[1:]
+    return None
+
+
+def _seccion(elemento, estilos: Estilos) -> str | None:
+    """Título (real o probable) de la sección donde está la imagen, para un texto provisional sin IA."""
+    parrafo = next(iter(_xp(elemento, "ancestor::w:p[1]")), None)
+    previos = _xp(parrafo, "preceding-sibling::w:p") if parrafo is not None else []
+    for p in reversed(previos):
+        texto = _texto(p).strip()
+        if texto and nivel_encabezado(p, estilos) is not None:
+            return _recortar(texto, 90)
+    return None
+
+
 def _marcar_decorativa(doc_pr) -> None:
     ext_lst = doc_pr.find(qn("a:extLst"))
     if ext_lst is None:
@@ -605,6 +639,7 @@ def corregir_imagenes(
 ) -> list[PropuestaAlt]:
     propuestas = []
     revisados = revisados or {}
+    estilos = Estilos(documento)
     for img in _imagenes(documento):
         motivo = _motivo_alt(img)
         if img.numero in revisados:
@@ -640,6 +675,25 @@ def corregir_imagenes(
         descripcion = None
         if generador is not None and datos is not None:
             descripcion = generador.describir(datos[0], datos[1], img.contexto, idioma)
+        if descripcion is None:
+            leyenda = _leyenda(img.elemento)
+            if leyenda:
+                _escribir_alt(img, leyenda, False)
+                propuesta.alt_propuesto = leyenda
+                propuesta.origen = "leyenda"
+                registro("Imágenes", "1.1.1", f"Imagen {img.numero}: se usó su leyenda como texto alternativo.", f"«{_recortar(leyenda, 120)}»", revisar=True)
+            else:
+                seccion = _seccion(img.elemento, estilos)
+                if seccion:
+                    texto = f"Imagen ilustrativa de «{seccion}»"
+                    _escribir_alt(img, texto, False)
+                    propuesta.alt_propuesto = texto
+                    propuesta.origen = "contexto"
+                    registro(
+                        "Imágenes", "1.1.1",
+                        f"Imagen {img.numero}: texto alternativo provisional según su sección (sin IA).",
+                        f"«{texto}». Si la imagen muestra datos o texto, descríbelos.", revisar=True,
+                    )
         if descripcion is not None:
             _escribir_alt(img, descripcion.texto, descripcion.decorativa)
             propuesta.alt_propuesto = descripcion.texto
@@ -750,7 +804,10 @@ def corregir_titulo_documento(documento, cuerpo, registro: _Registro, nombre: st
         estilos = Estilos(documento)
         nuevo = ""
         primeros = [p for p in _parrafos_fuera_de_tablas(cuerpo) if nivel_encabezado(p, estilos) == 1 and _texto(p).strip()]
-        if primeros:
+        base = PurePath(nombre).stem.replace("_", " ").replace("-", " ").strip() if nombre else ""
+        if len(primeros) > 1 and base and not _TITULOS_GENERICOS.match(base):
+            nuevo = base  # varios «Título 1» son secciones: el nombre del archivo describe mejor el conjunto
+        elif primeros:
             nuevo = _texto(primeros[0]).strip()
         else:
             for p in _parrafos_fuera_de_tablas(cuerpo):
@@ -831,22 +888,17 @@ def corregir_docx(
     convertidos = corregir_titulos(documento, cuerpo, registro)
     corregir_listas(documento, cuerpo, registro, excluir=convertidos)
     corregir_tablas(cuerpo, registro)
-    imagenes = corregir_imagenes(documento, registro, generador, codigo_idioma, alt_revisados)
-    propuestas = sug.calcular(documento, cuerpo, generador, codigo_idioma)
+    propuestas = sug.calcular(documento, cuerpo, generador, codigo_idioma, nombre)
     if sugerencias == "recomendadas":
         aceptadas = {s.id: Aceptacion(valor=s.valor, nivel=s.nivel, fragmento=s.fragmento) for s in propuestas if s.recomendada}
     elif isinstance(sugerencias, dict):
         aceptadas = sugerencias
     else:
         aceptadas = {}
-    aplicadas = set(
-        sug.aplicar(
-            documento, cuerpo, aceptadas, registro, _estilo_titulo, _poner_estilo,
-            sug.insertar_caption_factory(_insertar_antes, _DESPUES_DE_CAPTION),
-        )
-    )
-    if any(a.startswith("titulo-") for a in aplicadas):
+    aplicadas = set(sug.aplicar(documento, cuerpo, aceptadas, registro))
+    if any(a.startswith(("titulo-", "insertar-titulo")) for a in aplicadas):
         corregir_jerarquia(documento, cuerpo, registro)
+    imagenes = corregir_imagenes(documento, registro, generador, codigo_idioma, alt_revisados)
     for s in propuestas:
         s.aplicada = s.id in aplicadas
         a = aceptadas.get(s.id)

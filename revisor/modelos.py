@@ -77,7 +77,7 @@ class PropuestaAlt(BaseModel):
     alt_original: str = ""
     alt_propuesto: str = ""
     decorativa: bool = False
-    origen: str = Field(description="'ia' si lo propuso la IA; 'pendiente' si no se pudo generar")
+    origen: str = Field(description="'ia', 'leyenda' (tomado de la leyenda de la figura), 'persona' o 'pendiente'")
     contexto: str | None = None
 
 
@@ -85,7 +85,8 @@ class Sugerencia(BaseModel):
     """Corrección que conviene que una persona acepte con un clic (puede editar el valor antes)."""
 
     id: str = Field(description="Identificador estable dentro del documento, p. ej. 'titulo-12'")
-    tipo: str = Field(description="titulo | tabla-titulo | enlace | parrafos-vacios")
+    tipo: str = Field(description="titulo | insertar-titulo | tabla-titulo | enlace | cuadro | ...")
+    regla: str = Field(description="Regla del revisor que resuelve, p. ej. 'sin-encabezados'")
     categoria: str
     criterio: str
     descripcion: str

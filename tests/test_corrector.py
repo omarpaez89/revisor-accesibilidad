@@ -58,11 +58,32 @@ def test_documento_con_problemas_queda_sin_errores():
     assert niveles(datos) == [(1, "Informe de gestión")]
 
 
-def test_sin_ia_las_imagenes_quedan_pendientes():
+def test_sin_ia_texto_provisional_segun_la_seccion():
     _, r = corregir_docx(documento_con_problemas(), generador=None)
-    assert "imagen-sin-alt" in reglas(r.despues)
-    assert {p.origen for p in r.imagenes} == {"pendiente"}
+    assert "imagen-sin-alt" not in reglas(r.despues)
+    assert {p.origen for p in r.imagenes} == {"contexto"}
+    assert r.imagenes[0].alt_propuesto == "Imagen ilustrativa de «Informe de gestión»"
     assert not r.ia_disponible
+
+
+def test_sin_ia_ni_seccion_la_imagen_queda_pendiente():
+    doc = Document()
+    idioma(doc, "es-CO")
+    doc.add_paragraph().add_run().add_picture(io.BytesIO(png()))
+    doc.add_paragraph(TEXTO)
+    _, r = corregir_docx(a_bytes(doc), generador=None, sugerencias="ninguna")
+    assert [p.origen for p in r.imagenes] == ["pendiente"]
+    assert "imagen-sin-alt" in reglas(r.despues)
+
+
+def test_leyenda_como_texto_alternativo():
+    doc = Document()
+    idioma(doc, "es-CO")
+    doc.add_paragraph().add_run().add_picture(io.BytesIO(png()))
+    doc.add_paragraph("Figura 1. Mapa de las sedes de la entidad en Bogotá")
+    _, r = corregir_docx(a_bytes(doc), generador=None)
+    assert r.imagenes[0].origen == "leyenda"
+    assert r.imagenes[0].alt_propuesto == "Mapa de las sedes de la entidad en Bogotá"
 
 
 def test_textos_revisados_por_persona_tienen_prioridad():
@@ -306,3 +327,61 @@ def test_sin_sugerencias():
     _, r = corregir_docx(documento_sin_formato(), generador=None, sugerencias="ninguna")
     assert "sin-encabezados" in reglas(r.despues)
     assert not any(s.aplicada for s in r.sugerencias)
+
+
+def test_titulos_numerados_con_lista_de_word():
+    """Como el documento real de Omar: cada sección es un elemento de lista numerada seguido de un párrafo."""
+    doc = Document()
+    idioma(doc, "es-CO")
+    for t in ["Reportes gemológicos", "Investigación e Innovación"]:
+        doc.add_paragraph(t, style="List Number")
+        doc.add_paragraph(TEXTO)
+    datos, r = corregir_docx(a_bytes(doc), generador=None)
+    assert niveles(datos) == [(1, "Reportes gemológicos"), (1, "Investigación e Innovación")]
+    assert "sin-encabezados" not in reglas(r.despues)
+
+
+def test_plan_b_insertar_titulo():
+    doc = Document()
+    idioma(doc, "es-CO")
+    doc.core_properties.title = "Servicios del laboratorio"
+    doc.add_paragraph(TEXTO)
+    datos, r = corregir_docx(a_bytes(doc), generador=None)
+    s = next(s for s in r.sugerencias if s.regla == "sin-encabezados")
+    assert s.tipo == "insertar-titulo" and s.aplicada
+    assert niveles(datos) == [(1, "Servicios del laboratorio")]
+
+
+def test_todo_hallazgo_tiene_correccion_o_sugerencia():
+    """Documento con todos los problemas que detecta el revisor: nada queda sin propuesta."""
+    from docx.enum.text import WD_BREAK  # noqa: F401
+
+    doc = Document(io.BytesIO(documento_con_problemas()))
+    # título muy largo
+    doc.add_heading("Este título es demasiado largo. " + "Sigue con texto que en realidad es un párrafo normal " * 3, level=2)
+    # tabla de diseño, encabezado vacío y anidada
+    doc.add_table(rows=1, cols=2).cell(0, 0).text = "solo una fila"
+    t = doc.add_table(rows=2, cols=2)
+    t.cell(0, 1).text = "Valor"
+    t.cell(1, 0).add_table(rows=2, cols=2)
+    # enlace con URL larga
+    from fabrica import _enlace
+    url = "https://www.mintic.gov.co/portal/715/articles-162625_recurso_1.pdf"
+    _enlace(doc.add_paragraph("Consulte "), url, url)
+    # imagen con texto alternativo muy largo
+    forma = doc.add_paragraph().add_run().add_picture(io.BytesIO(png()))
+    forma._inline.docPr.set("descr", "Una gráfica de barras con datos. " + "Más detalle de la gráfica " * 12)
+    datos = a_bytes(doc)
+
+    _, r = corregir_docx(datos, generador=IAFalsa(), sugerencias="ninguna")
+    cubiertas = {s.regla for s in r.sugerencias}
+    sin_propuesta = {h.regla for h in r.despues.hallazgos} - cubiertas
+    assert sin_propuesta == set(), sin_propuesta
+
+    # Aceptando todas, incluso las no recomendadas, solo queda lo que no se puede deducir.
+    from revisor.sugerencias import Aceptacion
+    todas = {s.id: Aceptacion(valor=s.valor, nivel=s.nivel, fragmento=s.fragmento) for s in r.sugerencias}
+    datos2, r2 = corregir_docx(datos, generador=IAFalsa(), sugerencias=todas)
+    assert r2.despues.cumple_aa
+    assert {h.regla for h in r2.despues.hallazgos} <= {"tabla-sin-descripcion"}, [h.regla for h in r2.despues.hallazgos]
+    Document(io.BytesIO(datos2))
