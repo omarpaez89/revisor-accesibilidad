@@ -241,10 +241,10 @@ def test_corregir_pdf_directo():
     assert int(r.headers["x-puntaje-despues"]) > int(r.headers["x-puntaje-antes"])
 
 
-def test_limite_de_70_mb():
+def test_limite_de_100_mb():
     from revisor.api import TAMANO_MAXIMO
 
-    assert TAMANO_MAXIMO == 70 * 1024 * 1024
+    assert TAMANO_MAXIMO == 100 * 1024 * 1024
     r = cliente.post("/revisar", files={"archivo": ("grande.pdf", b"%PDF-1.7\n" + b"0" * TAMANO_MAXIMO, "application/pdf")})
     assert r.status_code == 413
-    assert "70 MB" in r.json()["detail"]
+    assert "100 MB" in r.json()["detail"]

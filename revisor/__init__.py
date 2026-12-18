@@ -1,6 +1,6 @@
 """Revisor de accesibilidad para documentos Word (.docx) y PDF según WCAG 2.1 AA / NTC 5854."""
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 
 from .comun import DocumentoInvalido  # noqa: E402
 from .motor import revisar_docx  # noqa: E402

@@ -20,7 +20,7 @@ from .informe import correccion_html, informe_html, pagina_inicio, vista_previa_
 from .modelos import Informe, ResultadoCorreccion
 from .sugerencias import Aceptacion
 
-TAMANO_MAXIMO = 70 * 1024 * 1024  # 70 MB
+TAMANO_MAXIMO = 100 * 1024 * 1024  # 100 MB
 TIPO_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 TIPO_PDF = "application/pdf"
 
@@ -42,7 +42,7 @@ async def _leer(archivo: UploadFile) -> bytes:
         )
     datos = await archivo.read(TAMANO_MAXIMO + 1)
     if len(datos) > TAMANO_MAXIMO:
-        raise HTTPException(413, "El archivo supera el máximo de 70 MB.")
+        raise HTTPException(413, "El archivo supera el máximo de 100 MB.")
     return datos
 
 
