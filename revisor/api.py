@@ -66,7 +66,8 @@ async def revisar(archivo: UploadFile = File(...)) -> Informe:
 
 @app.post("/revisar/informe", response_class=HTMLResponse, summary="Revisa un .docx y devuelve el informe en HTML")
 async def revisar_informe(archivo: UploadFile = File(...)) -> str:
-    return informe_html(_revisar(await _leer(archivo), archivo.filename))
+    datos = await _leer(archivo)
+    return informe_html(_revisar(datos, archivo.filename), datos)
 
 
 # ---------------------------------------------------------------------------
@@ -138,10 +139,28 @@ async def corregir_json(
 
 
 @app.post("/corregir/revision", response_class=HTMLResponse, summary="Corrige un .docx y muestra la pantalla de revisión")
-async def corregir_revision(archivo: UploadFile = File(...), titulo: str | None = Form(None)) -> str:
-    original = await _leer(archivo)
-    _, resultado = _corregir(original, archivo.filename, titulo=titulo or None)
+async def corregir_revision(request: Request) -> str:
+    """Recibe el archivo (campo `archivo`) o, desde el botón del informe, el original en base64 (campo `original`)."""
+    formulario = await request.form(max_part_size=TAMANO_MAXIMO * 2)
+    archivo = formulario.get("archivo")
+    if archivo is not None and hasattr(archivo, "read"):
+        original, nombre = await _leer(archivo), archivo.filename
+    else:
+        original = _original_del_formulario(formulario)
+        nombre = str(formulario.get("nombre", "")) or None
+    titulo = str(formulario.get("titulo", "") or "").strip() or None
+    _, resultado = _corregir(original, nombre, titulo=titulo)
     return correccion_html(resultado, original)
+
+
+def _original_del_formulario(formulario) -> bytes:
+    try:
+        original = base64.b64decode(str(formulario.get("original", "")), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(400, "El formulario no trae el documento original.") from exc
+    if not original or len(original) > TAMANO_MAXIMO:
+        raise HTTPException(400, "El formulario no trae el documento original.")
+    return original
 
 
 @app.post(
@@ -153,12 +172,7 @@ async def corregir_revision(archivo: UploadFile = File(...), titulo: str | None 
 async def corregir_descargar(request: Request) -> Response:
     """Recibe el formulario de la pantalla de revisión: el original en base64 y los textos alternativos editados."""
     formulario = await request.form(max_part_size=TAMANO_MAXIMO * 2)
-    try:
-        original = base64.b64decode(str(formulario.get("original", "")), validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise HTTPException(400, "El formulario no trae el documento original.") from exc
-    if not original or len(original) > TAMANO_MAXIMO:
-        raise HTTPException(400, "El formulario no trae el documento original.")
+    original = _original_del_formulario(formulario)
     revisados: dict[int, AltRevisado] = {}
     for clave in formulario.keys():
         if clave.startswith("alt_") and clave[4:].isdigit():

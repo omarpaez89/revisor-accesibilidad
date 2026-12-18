@@ -19,10 +19,14 @@ _entorno = Environment(
 ETIQUETAS = {"error": "Error", "advertencia": "Advertencia", "sugerencia": "Sugerencia"}
 
 
-def informe_html(informe: Informe) -> str:
+def informe_html(informe: Informe, original: bytes | None = None) -> str:
+    """Informe de la revisión. Con el documento original, incluye los botones para corregirlo."""
+    import base64
+
     fecha = datetime.now(ZoneInfo("America/Bogota")).strftime("%d/%m/%Y %H:%M")
     return _entorno.get_template("informe.html").render(
-        informe=informe, criterios=CRITERIOS, etiquetas=ETIQUETAS, fecha=fecha
+        informe=informe, criterios=CRITERIOS, etiquetas=ETIQUETAS, fecha=fecha,
+        original_b64=base64.b64encode(original).decode("ascii") if original else None,
     )
 
 

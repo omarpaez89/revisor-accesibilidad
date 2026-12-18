@@ -19,7 +19,7 @@ def test_revisar_html():
     r = cliente.post("/revisar/informe", files={"archivo": ("malo.docx", documento_con_problemas(), DOCX)})
     assert r.status_code == 200
     assert '<html lang="es-CO">' in r.text
-    assert "Cómo corregirlo" in r.text
+    assert "Arreglar" in r.text and "Cómo hacerlo a mano en Word" in r.text
 
 
 def test_rechaza_otros_formatos():
@@ -124,3 +124,17 @@ def test_aceptar_sin_cambiar_nada_entrega_lo_prometido(monkeypatch):
     r = cliente.post("/corregir/descargar", data=campos)
     assert r.status_code == 200
     assert r.headers["x-puntaje-despues"] == prometido
+
+
+def test_informe_trae_botones_para_arreglar(monkeypatch):
+    import lxml.html
+    from test_corrector import documento_sin_formato
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    r = cliente.post("/revisar/informe", files={"archivo": ("plan.docx", documento_sin_formato(), DOCX)})
+    assert "Corregir todo" in r.text and "aplicar estilos de título estándar" in r.text
+    formulario = lxml.html.fromstring(r.text).get_element_by_id("corregir")
+    r = cliente.post(formulario.action, data=dict(formulario.form_values()))
+    assert r.status_code == 200
+    assert "Aceptar sugerencias y descargar Word" in r.text
+    assert 'name="opcion_titulo-0"' in r.text
