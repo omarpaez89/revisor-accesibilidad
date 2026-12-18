@@ -1,15 +1,17 @@
 {% extends "base.html" %}
 {% block contenido %}
-<h1>Revisor de accesibilidad para documentos Word</h1>
-<p>Sube un archivo <strong>.docx</strong> y recibe un informe con lo que falla frente a WCAG 2.1 nivel AA
-(Resolución MinTIC 1519 de 2020) y la NTC 5854, con recomendaciones para corregirlo.</p>
+<h1>Documentos Word accesibles</h1>
+<p>Sube un archivo <strong>.docx</strong> y recibe <strong>el documento corregido</strong> frente a WCAG 2.1 nivel AA
+(Resolución MinTIC 1519 de 2020) y la NTC 5854: la herramienta arregla lo que puede sola, te propone una solución
+ya elegida para el resto y, con un clic en «Aceptar sugerencias», te entrega el Word accesible.</p>
 <form action="/revisar/informe" method="post" enctype="multipart/form-data">
   <p>
     <label for="archivo">Documento Word (.docx, máximo 20 MB)</label><br>
     <input id="archivo" name="archivo" type="file" required
            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
   </p>
-  <p><button type="submit">Revisar documento</button></p>
+  <p><button type="submit" formaction="/corregir/revision" class="principal">Corregir documento</button>
+     <button type="submit" class="secundario">Solo ver el informe</button></p>
 </form>
 <p class="meta">El archivo se procesa en memoria y no se guarda.</p>
 {% endblock %}

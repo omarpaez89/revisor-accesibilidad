@@ -51,3 +51,61 @@ class Informe(BaseModel):
     resumen: list[ResumenCategoria]
     hallazgos: list[Hallazgo]
     version_motor: str
+
+
+# ---------------------------------------------------------------------------
+# Corrección automática
+# ---------------------------------------------------------------------------
+
+
+class Cambio(BaseModel):
+    """Una corrección aplicada al documento."""
+
+    categoria: str
+    criterio: str = Field(description="Numeral WCAG 2.1 que mejora")
+    descripcion: str
+    detalle: str | None = Field(default=None, description="Antes y después, o el texto afectado")
+    revisar: bool = Field(default=False, description="True si conviene que una persona confirme el cambio")
+
+
+class PropuestaAlt(BaseModel):
+    """Texto alternativo propuesto para una imagen; requiere revisión humana."""
+
+    numero: int
+    ubicacion: str
+    motivo: str = Field(description="Por qué se propone: sin texto, genérico o automático de Word")
+    alt_original: str = ""
+    alt_propuesto: str = ""
+    decorativa: bool = False
+    origen: str = Field(description="'ia', 'leyenda' (tomado de la leyenda de la figura), 'persona' o 'pendiente'")
+    contexto: str | None = None
+
+
+class Sugerencia(BaseModel):
+    """Corrección que conviene que una persona acepte con un clic (puede editar el valor antes)."""
+
+    id: str = Field(description="Identificador estable dentro del documento, p. ej. 'titulo-12'")
+    tipo: str = Field(description="titulo | insertar-titulo | tabla-titulo | enlace | cuadro | ...")
+    regla: str = Field(description="Regla del revisor que resuelve, p. ej. 'sin-encabezados'")
+    categoria: str
+    criterio: str
+    descripcion: str
+    fragmento: str | None = Field(default=None, description="Texto del documento al que se refiere")
+    valor: str | None = Field(default=None, description="Texto propuesto (editable)")
+    nivel: int | None = Field(default=None, description="Nivel de título propuesto (editable)")
+    origen: str = Field(description="'ia' o 'heuristica'")
+    recomendada: bool = Field(description="Si aparece marcada por defecto")
+    aplicada: bool = False
+    nota: str | None = None
+
+
+class ResultadoCorreccion(BaseModel):
+    archivo: str
+    archivo_corregido: str
+    antes: Informe
+    despues: Informe
+    cambios: list[Cambio]
+    imagenes: list[PropuestaAlt]
+    sugerencias: list[Sugerencia] = []
+    ia_disponible: bool
+    modelo_ia: str | None = None

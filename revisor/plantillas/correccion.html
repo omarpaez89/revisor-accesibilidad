@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block titulo %}Documento corregido: {{ r.archivo }}{% endblock %}
+{% macro boton() %}<p><button type="submit" class="principal" formaction="/corregir/vista-previa">Aceptar sugerencias y ver el Word corregido</button>
+   <button type="submit" class="secundario">Descargar sin ver</button></p>{% endmacro %}
+{% block contenido %}
+<h1>Revisión de «{{ r.archivo }}»</h1>
+
+<p class="resumen">Encontramos <strong>{{ r.antes.hallazgos | length }} problema(s)</strong> de accesibilidad.
+{% if automaticas %}<strong>{{ automaticas | length }}</strong> ya quedaron corregidos automáticamente.{% endif %}
+Para el resto te proponemos una solución, ya elegida. Si te parece bien, pulsa «Aceptar sugerencias»: verás el Word corregido antes de descargarlo.</p>
+
+<table>
+  <caption>Puntaje de accesibilidad</caption>
+  <thead><tr><th scope="col"></th><th scope="col">Tu documento</th><th scope="col">Con las sugerencias</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Puntaje (de 100)</th><td>{{ r.antes.puntaje }}</td><td><strong>{{ r.despues.puntaje }}</strong></td></tr>
+    <tr><th scope="row">Errores WCAG 2.1 AA</th><td>{{ errores_antes }}</td><td><strong>{{ errores_despues }}</strong></td></tr>
+    <tr><th scope="row">Cumple WCAG 2.1 AA</th><td>{{ "Sí" if r.antes.cumple_aa else "No" }}</td><td><strong>{{ "Sí" if r.despues.cumple_aa else "No" }}</strong></td></tr>
+  </tbody>
+</table>
+
+<form action="/corregir/descargar" method="post">
+  <input type="hidden" name="original" value="{{ original_b64 }}">
+  <input type="hidden" name="nombre" value="{{ r.archivo }}">
+  {{ boton() }}
+
+  <h2>Sugerencias</h2>
+  {% set ns = namespace(n=0) %}
+
+  {% for regla, problema, lista in grupos %}
+  {% set ns.n = ns.n + 1 %}
+  <section class="tarjeta" aria-labelledby="g{{ loop.index }}">
+    <h3 id="g{{ loop.index }}">{{ ns.n }}. {{ problema }}</h3>
+    {% for s in lista %}
+    <div class="propuesta" id="s-{{ s.id }}">
+      {% if s.fragmento is not none %}<input type="hidden" name="fragmento_{{ s.id }}" value="{{ s.fragmento }}">{% endif %}
+      {% if s.tipo == "titulo" %}
+        <p><label for="opcion_{{ s.id }}">«{{ s.fragmento }}»</label>
+        <select id="opcion_{{ s.id }}" name="opcion_{{ s.id }}">
+          {% for n in range(1, 4) %}<option value="{{ n }}" {% if s.aplicada and s.nivel == n %}selected{% endif %}>Título {{ n }}{% if n == 1 %} (principal){% endif %}</option>{% endfor %}
+          <option value="no" {% if not s.aplicada %}selected{% endif %}>No es un título</option>
+        </select>{% if s.origen == "ia" %} <span class="meta">propuesto por IA</span>{% endif %}</p>
+      {% else %}
+        {% if s.fragmento %}<p class="meta">«{{ s.fragmento }}»</p>{% endif %}
+        <fieldset class="opciones">
+          <legend class="oculto">{{ s.descripcion }}</legend>
+          <p><input type="radio" id="si_{{ s.id }}" name="opcion_{{ s.id }}" value="si" {% if s.aplicada %}checked{% endif %}>
+             <label for="si_{{ s.id }}">{{ s.descripcion }}{% if s.valor is not none %}:{% endif %}</label>
+             {% if s.origen == "ia" %}<span class="meta">propuesto por IA</span>{% endif %}</p>
+          {% if s.valor is not none %}
+          <p class="sangria"><label class="oculto" for="valor_{{ s.id }}">Texto propuesto</label>
+             <input id="valor_{{ s.id }}" name="valor_{{ s.id }}" type="text" value="{{ s.valor }}" maxlength="200" class="campo"></p>
+          {% endif %}
+          <p><input type="radio" id="no_{{ s.id }}" name="opcion_{{ s.id }}" value="no" {% if not s.aplicada %}checked{% endif %}>
+             <label for="no_{{ s.id }}">Dejarlo como está</label></p>
+        </fieldset>
+        {% if s.nota %}<p class="sangria meta">{{ s.nota }}</p>{% endif %}
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+
+  {% if r.imagenes %}
+  {% set ns.n = ns.n + 1 %}
+  <section class="tarjeta" aria-labelledby="g-img">
+    <h3 id="g-img">{{ ns.n }}. Imágenes sin una descripción para quien no puede verlas</h3>
+    {% if r.ia_disponible %}<p class="meta">La IA propuso cada descripción mirando la imagen y el texto cercano. Cámbiala si no es exacta.</p>
+    {% else %}<p class="meta">Sin IA en este servidor, la descripción es provisional. Mejórala si la imagen muestra datos o texto.</p>{% endif %}
+    {% for p in r.imagenes %}
+    <div class="propuesta imagen">
+      {% if vistas.get(p.numero) %}<img src="{{ vistas[p.numero] }}" alt="Vista previa de la imagen {{ p.numero }}">{% endif %}
+      <fieldset class="opciones">
+        <legend>Imagen {{ p.numero }}</legend>
+        <p><input type="radio" id="texto_{{ p.numero }}" name="alt_tipo_{{ p.numero }}" value="texto" {% if not p.decorativa %}checked{% endif %}>
+           <label for="texto_{{ p.numero }}">Describirla así{% if p.origen == "ia" %} (propuesto por IA){% elif p.origen == "leyenda" %} (tomado de su leyenda){% endif %}:</label></p>
+        <p class="sangria"><label class="oculto" for="alt_{{ p.numero }}">Descripción de la imagen {{ p.numero }}</label>
+           <textarea id="alt_{{ p.numero }}" name="alt_{{ p.numero }}" rows="2" maxlength="250" class="campo">{{ p.alt_propuesto }}</textarea></p>
+        <p><input type="radio" id="decorativa_{{ p.numero }}" name="alt_tipo_{{ p.numero }}" value="decorativa" {% if p.decorativa %}checked{% endif %}>
+           <label for="decorativa_{{ p.numero }}">Es decorativa (no aporta información)</label></p>
+      </fieldset>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% set ns.n = ns.n + 1 %}
+  <section class="tarjeta" aria-labelledby="g-titulo">
+    <h3 id="g-titulo">{{ ns.n }}. Título del documento (es lo primero que anuncia el lector de pantalla)</h3>
+    <p><label class="oculto" for="titulo">Título del documento</label>
+       <input id="titulo" name="titulo" type="text" value="{{ r.despues.titulo or '' }}" class="campo"></p>
+  </section>
+
+  {{ boton() }}
+</form>
+
+{% if automaticas %}
+<details>
+  <summary>Ya corregido automáticamente ({{ automaticas | length }})</summary>
+  <ul>
+  {% for c in automaticas %}
+    <li><strong>{{ c.categoria }}:</strong> {{ c.descripcion }}{% if c.detalle %} <span class="meta">{{ c.detalle }}</span>{% endif %}</li>
+  {% endfor %}
+  </ul>
+</details>
+{% endif %}
+
+{% if r.despues.hallazgos %}
+<details>
+  <summary>Lo que seguiría pendiente con las opciones elegidas ({{ r.despues.hallazgos | length }})</summary>
+  {% for h in r.despues.hallazgos %}
+  {% set c = criterios[h.criterio] %}
+  {% set s = sugerencias_por_regla.get(h.regla) %}
+  <section class="hallazgo h-{{ h.severidad.value }}" aria-labelledby="p{{ loop.index }}">
+    <p><span class="etiqueta {{ h.severidad.value }}">{{ etiquetas[h.severidad.value] }}</span> <span class="meta">{{ h.categoria }}</span></p>
+    <h3 id="p{{ loop.index }}">{{ h.mensaje }}</h3>
+    {% if s %}<p>Tiene una sugerencia arriba: <a href="#s-{{ s.id }}">{{ s.descripcion }}</a>.</p>
+    {% elif h.categoria == "Imágenes" %}<p>Corrígelo arriba, en las imágenes.</p>
+    {% else %}<p><strong>Cómo corregirlo:</strong> {{ h.recomendacion }}</p>{% endif %}
+    <p class="meta">Criterio <a href="{{ c.url }}">WCAG 2.1 {{ c.numeral }} {{ c.nombre }}</a> (nivel {{ c.nivel }}) · {{ c.ntc5854 }}</p>
+  </section>
+  {% endfor %}
+</details>
+{% endif %}
+
+<details>
+  <summary>Detalle por categoría</summary>
+  <table>
+    <caption>Errores / advertencias / sugerencias</caption>
+    <thead><tr><th scope="col">Categoría</th><th scope="col">Antes</th><th scope="col">Con las sugerencias</th></tr></thead>
+    <tbody>
+    {% for a, d in resumen %}
+      <tr><th scope="row">{{ a.categoria }}</th><td>{{ a.errores }} / {{ a.advertencias }} / {{ a.sugerencias }}</td><td>{{ d.errores }} / {{ d.advertencias }} / {{ d.sugerencias }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+
+<p class="meta">Revisión automática frente a WCAG 2.1 AA (Resolución MinTIC 1519 de 2020) y NTC 5854. Revisa también el orden
+de lectura y la claridad del lenguaje, que ninguna herramienta automática puede garantizar. Motor {{ r.despues.version_motor }} · {{ fecha }}.</p>
+<p class="no-imprimir"><a href="/">Corregir otro documento</a></p>
+{% endblock %}
