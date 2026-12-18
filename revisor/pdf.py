@@ -304,6 +304,13 @@ def _leer_texto(plumber) -> Texto:
     return Texto(paginas, caracteres, por_mcid)
 
 
+def descripcion_util(texto: str) -> bool:
+    """Una descripción de enlace que sirve: no vacía, no genérica y no una dirección web."""
+    t = (texto or "").strip()
+    normal = t.lower().strip(" .:»«\"'")
+    return bool(t) and normal not in _ENLACES_GENERICOS and not normal.startswith(("http", "www.", "mailto:"))
+
+
 def _ilegible(c: dict) -> bool:
     t = c["text"]
     return t.startswith("(cid:") or t == "\ufffd" or any(0xE000 <= ord(x) <= 0xF8FF for x in t)
@@ -876,9 +883,7 @@ def revisar_tablas(ctx: ContextoPdf) -> int:
                     span = c.atributo("Table", "ColSpan")
                     ancho += int(span) if span is not None else 1
             anchos.append(ancho)
-        combinadas = any(
-            c.atributo("Table", "ColSpan") is not None or c.atributo("Table", "RowSpan") is not None for c in celdas
-        )
+        # Las celdas combinadas con ColSpan/RowSpan están bien etiquetadas en PDF; solo se avisa si las filas no cuadran.
         if len(set(anchos)) > 1 and not any(c.atributo("Table", "RowSpan") is not None for c in celdas):
             ctx.agregar(
                 regla="pdf-tabla-filas-irregulares",
@@ -887,17 +892,6 @@ def revisar_tablas(ctx: ContextoPdf) -> int:
                 criterio="1.3.1",
                 mensaje="Las filas de la tabla tienen distinto número de celdas; el lector de pantalla puede asociar mal los datos.",
                 recomendacion="Revisa la tabla con el Editor de tablas de Acrobat Pro: cada fila debe tener las mismas columnas (usa ColSpan/RowSpan para las combinadas).",
-                ubicacion=ubicacion,
-                fragmento=fragmento,
-            )
-        elif combinadas:
-            ctx.agregar(
-                regla="tabla-celdas-combinadas",
-                categoria="Tablas",
-                severidad=Severidad.ADVERTENCIA,
-                criterio="1.3.1",
-                mensaje="La tabla tiene celdas combinadas.",
-                recomendacion="Las celdas combinadas confunden a los lectores de pantalla. Si es posible, simplifica la tabla o divídela.",
                 ubicacion=ubicacion,
                 fragmento=fragmento,
             )
@@ -959,8 +953,8 @@ def _contiene(caja: dict, x: float, y: float) -> bool:
     return caja["x0"] <= x <= caja["x1"] and caja["top"] <= y <= caja["bottom"]
 
 
-def revisar_contraste(ctx: ContextoPdf) -> None:
-    """Agrupa el texto por color, fondo y tamaño; cada combinación que falla se reporta una sola vez."""
+def analizar_contraste(texto: Texto) -> dict[tuple, dict]:
+    """Combinaciones (color, fondo, tamaño, negrita) que no alcanzan el contraste, con páginas y un fragmento."""
     fallas: dict[tuple, dict] = {}
     revisados = 0
 
@@ -979,7 +973,7 @@ def revisar_contraste(ctx: ContextoPdf) -> None:
                 "fragmento": "".join(c["text"] for c in grupo),
             }
 
-    for i, (pagina, chars) in enumerate(zip(ctx.texto.paginas, ctx.texto.caracteres)):
+    for i, (pagina, chars) in enumerate(zip(texto.paginas, texto.caracteres)):
         if revisados > MAX_CARACTERES_CONTRASTE:
             break
         try:
@@ -1010,8 +1004,12 @@ def revisar_contraste(ctx: ContextoPdf) -> None:
                 grupo, clave_grupo = [], clave
             grupo.append(c)
         evaluar(grupo, clave_grupo, i)
+    return fallas
 
-    for (texto, fondo, _, _), f in fallas.items():
+
+def revisar_contraste(ctx: ContextoPdf) -> None:
+    """Cada combinación de color, fondo y tamaño que falla se reporta una sola vez."""
+    for (texto, fondo, _, _), f in analizar_contraste(ctx.texto).items():
         paginas = sorted(f["paginas"])
         ubicacion = _pag(paginas[0]) + (f" y {len(paginas) - 1} página(s) más" if len(paginas) > 1 else "")
         ctx.agregar(
@@ -1051,7 +1049,8 @@ def _texto_en(ctx: ContextoPdf, pagina: int, rect) -> str:
 
 
 def revisar_enlaces(ctx: ContextoPdf) -> int:
-    etiquetados = {o for el in ctx.arbol.de_tipo("Link") for o in el.objrs}
+    link_de = {o: el for el in ctx.arbol.de_tipo("Link") for o in el.objrs}
+    etiquetados = set(link_de)
     n = 0
     sin_etiqueta = []
     for pagina, a in _anotaciones(ctx.pdf, "Link"):
@@ -1060,6 +1059,13 @@ def revisar_enlaces(ctx: ContextoPdf) -> int:
         normal = texto.lower().strip(" .:»«\"'")
         if ctx.etiquetado and _objgen(a) != (0, 0) and _objgen(a) not in etiquetados:
             sin_etiqueta.append(pagina)
+        # Una descripción en /Contents de la anotación o en /Alt de la etiqueta Link da el propósito del enlace.
+        el = link_de.get(_objgen(a))
+        descripcion = _texto_pdf(a.get("/Contents"))
+        if not descripcion_util(descripcion) and el is not None:
+            descripcion = _texto_pdf(el.obj.get("/Alt"))
+        if descripcion_util(descripcion):
+            continue
         if normal in _ENLACES_GENERICOS:
             ctx.agregar(
                 regla="enlace-generico",

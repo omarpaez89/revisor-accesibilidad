@@ -120,7 +120,16 @@ class PdfEtiquetado:
             self.pdf.Root.ViewerPreferences = Dictionary(DisplayDocTitle=True)
         if raiz is not None:
             arbol = self.pdf.make_indirect(Dictionary(Type=Name.StructTreeRoot))
+            self.por_mcid, self.objrs = {}, []
             arbol.K = self._elemento(raiz, arbol, pagina)
+            pagina.StructParents = 0
+            n = max(self.por_mcid) + 1 if self.por_mcid else 0
+            nums = [0, Array([self.por_mcid.get(m, pikepdf.Object.parse(b"null")) for m in range(n)])]
+            for k, (anot, el) in enumerate(self.objrs, start=1):
+                anot.StructParent = k
+                nums += [k, el]
+            arbol.ParentTree = Dictionary(Nums=Array(nums))
+            arbol.ParentTreeNextKey = len(self.objrs) + 1
             self.pdf.Root.StructTreeRoot = arbol
             self.pdf.Root.MarkInfo = Dictionary(Marked=True)
         salida = io.BytesIO()
@@ -137,8 +146,10 @@ class PdfEtiquetado:
                 hijos.append(self._elemento(h, el, pagina))
             elif isinstance(h, tuple) and h and h[0] == "objr":
                 hijos.append(Dictionary(Type=Name.OBJR, Obj=h[1], Pg=pagina))
+                self.objrs.append((h[1], el))
             elif isinstance(h, int):
                 hijos.append(h)
+                self.por_mcid[h] = el
         el.K = Array(hijos)
         return el
 
@@ -219,6 +230,12 @@ def pdf_sin_etiquetas() -> bytes:
     c.setFillColor(Color(0, 0, 0))
     c.drawString(72, 690, "clic aquí")
     c.linkURL("https://www.mintic.gov.co", (70, 685, 130, 700))
+    from reportlab.lib.utils import ImageReader
+
+    from fabrica import png
+
+    c.drawImage(ImageReader(io.BytesIO(png(8, 8))), 72, 500, 120, 120)
+    c.drawString(72, 480, "Figura 1. Presupuesto ejecutado por año")
     c.save()
     return buf.getvalue()
 

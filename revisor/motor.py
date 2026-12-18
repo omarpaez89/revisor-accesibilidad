@@ -28,7 +28,6 @@ from .comun import (  # noqa: F401  (calcular_puntaje e interpretar_puntaje se r
 from .contraste import (
     RESALTADOS,
     color_automatico,
-    es_texto_grande,
     minimo_requerido,
     normalizar_hex,
     razon_contraste,
@@ -183,7 +182,8 @@ def _runs_con_texto(parrafo) -> Iterable:
 # ---------------------------------------------------------------------------
 
 _TITULOS_GENERICOS = re.compile(
-    r"^(documento\s*\d*|document\s*\d*|sin t[íi]tulo|untitled|microsoft word.*|plantilla.*|t[íi]tulo|title)$",
+    r"^(documento\s*\d*|document\s*\d*|sin t[íi]tulo|untitled|microsoft word.*|(microsoft\s+)?word\s+document|"
+    r"documento\s+(de\s+)?(microsoft\s+)?word|plantilla.*|t[íi]tulo|title)$",
     re.IGNORECASE,
 )
 
