@@ -171,7 +171,7 @@ pytest
 | `POST` | `/corregir/descargar` | Lo envía la pantalla de revisión; aplica los textos revisados y descarga el `.docx` |
 | `GET` | `/salud` | Estado del servicio |
 
-Límite: 20 MB por archivo, `.docx` o `.pdf` (el formato se detecta por el contenido). Los archivos se procesan en memoria y no se guardan.
+Límite: 70 MB por archivo, `.docx` o `.pdf` (el formato se detecta por el contenido). Los archivos se procesan en memoria y no se guardan.
 
 ## Estructura
 
