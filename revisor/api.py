@@ -163,22 +163,28 @@ async def corregir_descargar(request: Request) -> Response:
     for clave in formulario.keys():
         if clave.startswith("alt_") and clave[4:].isdigit():
             n = int(clave[4:])
-            revisados[n] = AltRevisado(
-                texto=str(formulario.get(clave, ""))[:1000],
-                decorativa=formulario.get(f"decorativa_{n}") is not None,
-            )
+            decorativa = formulario.get(f"alt_tipo_{n}") == "decorativa" or formulario.get(f"decorativa_{n}") is not None
+            revisados[n] = AltRevisado(texto=str(formulario.get(clave, ""))[:1000], decorativa=decorativa)
+
+    # Cada sugerencia llega como opcion_<id>: "si", "no" o el nivel de título ("1", "2", "3").
+    # Se acepta también acepta_<id> (casilla) por compatibilidad.
     aceptadas: dict[str, Aceptacion] = {}
     for clave in formulario.keys():
-        if clave.startswith("acepta_"):
-            sid = clave[len("acepta_"):]
-            nivel = str(formulario.get(f"nivel_{sid}", ""))
-            valor = formulario.get(f"valor_{sid}")
-            fragmento = formulario.get(f"fragmento_{sid}")
-            aceptadas[sid] = Aceptacion(
-                valor=str(valor)[:300] if valor is not None else None,
-                nivel=int(nivel) if nivel.isdigit() else None,
-                fragmento=str(fragmento) if fragmento is not None else None,
-            )
+        if clave.startswith("opcion_"):
+            sid, opcion = clave[len("opcion_"):], str(formulario.get(clave, "no"))
+        elif clave.startswith("acepta_"):
+            sid, opcion = clave[len("acepta_"):], str(formulario.get(f"nivel_{clave[len('acepta_'):]}", "si") or "si")
+        else:
+            continue
+        if opcion == "no":
+            continue
+        valor = formulario.get(f"valor_{sid}")
+        fragmento = formulario.get(f"fragmento_{sid}")
+        aceptadas[sid] = Aceptacion(
+            valor=str(valor)[:300] if valor is not None else None,
+            nivel=int(opcion) if opcion.isdigit() else None,
+            fragmento=str(fragmento) if fragmento is not None else None,
+        )
     titulo = str(formulario.get("titulo", "")).strip() or None
     datos, resultado = _corregir(
         original,

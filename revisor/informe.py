@@ -51,7 +51,36 @@ def correccion_html(resultado: ResultadoCorreccion, original: bytes) -> str:
         por_revisar=sum(c.revisar for c in resultado.cambios),
         resumen=list(zip(resultado.antes.resumen, resultado.despues.resumen)),
         sugerencias_por_regla={s.regla: s for s in reversed(resultado.sugerencias)},
+        grupos=_agrupar(resultado),
+        automaticas=[c for c in resultado.cambios if not c.descripcion.startswith("Aceptado") and c.categoria != "Imágenes"],
     )
+
+
+# Cómo se le explica a la persona cada problema que tiene sugerencia.
+PROBLEMAS = {
+    "sin-encabezados": "El documento no tiene títulos que el lector de pantalla pueda usar para navegar. Estos parecen ser los títulos:",
+    "lista-manual": "Estos títulos están numerados a mano:",
+    "encabezado-muy-largo": "Este título es tan largo que parece un párrafo:",
+    "cuadros-de-texto": "El texto dentro de cuadros de texto puede leerse fuera de orden:",
+    "tabla-de-diseno": "Esta tabla parece usarse solo para acomodar contenido:",
+    "tabla-encabezado-vacio": "Hay columnas sin nombre en el encabezado:",
+    "tabla-sin-descripcion": "Estas tablas no tienen título:",
+    "tabla-celdas-combinadas": "Las celdas combinadas confunden a los lectores de pantalla:",
+    "tabla-anidada": "Hay tablas dentro de otras tablas:",
+    "imagen-flotante": "Estas imágenes flotan sobre el texto y alteran el orden de lectura:",
+    "imagen-alt-largo": "Este texto alternativo es demasiado largo:",
+    "enlace-generico": "Estos enlaces no dicen a dónde llevan:",
+    "enlace-url-larga": "Estos enlaces muestran una dirección web larga, que se lee letra por letra:",
+    "parrafos-vacios-repetidos": "Hay líneas vacías usadas para dar espacio, que el lector de pantalla anuncia una por una:",
+}
+
+
+def _agrupar(resultado: ResultadoCorreccion) -> list[tuple[str, str, list]]:
+    """Sugerencias agrupadas por problema, en el orden en que aparecen: (regla, explicación, sugerencias)."""
+    grupos: dict[str, list] = {}
+    for s in resultado.sugerencias:
+        grupos.setdefault(s.regla, []).append(s)
+    return [(regla, PROBLEMAS.get(regla, lista[0].descripcion), lista) for regla, lista in grupos.items()]
 
 
 def pagina_inicio() -> str:

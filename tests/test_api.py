@@ -72,7 +72,7 @@ def test_revision_y_descarga(monkeypatch):
     r = cliente.post(
         "/corregir/descargar",
         data={"original": base64.b64encode(original).decode(), "nombre": "malo.docx", "alt_1": "Logo de la entidad",
-              "alt_2": "", "decorativa_2": "1", "titulo": "Informe de gestión 2026"},
+              "alt_2": "", "alt_tipo_2": "decorativa", "titulo": "Informe de gestión 2026"},
     )
     assert r.status_code == 200
     doc = Document(io.BytesIO(r.content))
@@ -96,12 +96,31 @@ def test_descarga_con_sugerencias_desmarcadas(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     original = documento_sin_formato()
     r = cliente.post("/corregir/revision", files={"archivo": ("plan.docx", original, DOCX)})
-    assert 'name="acepta_titulo-0"' in r.text and "Sugerencias para aceptar" in r.text
+    assert 'name="opcion_titulo-0"' in r.text and "Aceptar sugerencias y descargar Word" in r.text
     r = cliente.post(
         "/corregir/descargar",
         data={"original": base64.b64encode(original).decode(), "nombre": "plan.docx",
-              "acepta_titulo-0": "1", "nivel_titulo-0": "1", "fragmento_titulo-0": "Plan de acción 2027"},
+              "opcion_titulo-0": "1", "opcion_titulo-2": "no", "fragmento_titulo-0": "Plan de acción 2027"},
     )
     assert r.status_code == 200
     assert niveles(r.content) == [(1, "Plan de acción 2027")]
     Document(io.BytesIO(r.content))
+
+
+def test_aceptar_sin_cambiar_nada_entrega_lo_prometido(monkeypatch):
+    """Enviar el formulario tal como llega (un solo clic) produce el puntaje que la pantalla promete."""
+    import re
+
+    import lxml.html
+    from test_corrector import documento_sin_formato
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    original = documento_sin_formato()
+    r = cliente.post("/corregir/revision", files={"archivo": ("plan.docx", original, DOCX)})
+    prometido = re.search(r"Puntaje \(de 100\)</th><td>\d+</td><td><strong>(\d+)</strong>", r.text).group(1)
+    formulario = lxml.html.fromstring(r.text).forms[0]
+    campos = dict(formulario.form_values())
+    assert formulario.action == "/corregir/descargar"
+    r = cliente.post("/corregir/descargar", data=campos)
+    assert r.status_code == 200
+    assert r.headers["x-puntaje-despues"] == prometido
