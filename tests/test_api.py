@@ -96,7 +96,7 @@ def test_descarga_con_sugerencias_desmarcadas(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     original = documento_sin_formato()
     r = cliente.post("/corregir/revision", files={"archivo": ("plan.docx", original, DOCX)})
-    assert 'name="opcion_titulo-0"' in r.text and "Aceptar sugerencias y descargar Word" in r.text
+    assert 'name="opcion_titulo-0"' in r.text and "Aceptar sugerencias y ver el Word corregido" in r.text
     r = cliente.post(
         "/corregir/descargar",
         data={"original": base64.b64encode(original).decode(), "nombre": "plan.docx",
@@ -136,5 +136,38 @@ def test_informe_trae_botones_para_arreglar(monkeypatch):
     formulario = lxml.html.fromstring(r.text).get_element_by_id("corregir")
     r = cliente.post(formulario.action, data=dict(formulario.form_values()))
     assert r.status_code == 200
-    assert "Aceptar sugerencias y descargar Word" in r.text
+    assert "Aceptar sugerencias y ver el Word corregido" in r.text
     assert 'name="opcion_titulo-0"' in r.text
+
+
+def test_vista_previa_antes_de_descargar(monkeypatch):
+    import lxml.html
+    from test_corrector import documento_sin_formato
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    original = documento_sin_formato()
+    r = cliente.post("/corregir/revision", files={"archivo": ("plan.docx", original, DOCX)})
+    formulario = lxml.html.fromstring(r.text).forms[0]
+    campos = dict(formulario.form_values())
+    r = cliente.post("/corregir/vista-previa", data=campos)
+    assert r.status_code == 200
+    pagina = lxml.html.fromstring(r.text)
+    # Los títulos del documento aparecen marcados y bajados de nivel para no romper la página.
+    assert [h.text_content() for h in pagina.xpath("//div[@class='hoja']//h3")][0] == "Título 1 Plan de acción 2027"
+    assert "Título 1: Plan de acción 2027" in r.text
+    # Descargar desde la vista previa entrega lo mismo que se vio.
+    descarga = pagina.forms[0]
+    assert descarga.action == "/corregir/descargar"
+    r2 = cliente.post(descarga.action, data=dict(descarga.form_values()))
+    assert r2.status_code == 200 and r2.content[:2] == b"PK"
+
+
+def test_vista_previa_limpia_enlaces_peligrosos():
+    from docx import Document
+    from fabrica import _enlace, a_bytes
+    from revisor.informe import vista_previa_documento
+
+    doc = Document()
+    _enlace(doc.add_paragraph("Ver "), "javascript:alert(1)", "esto")
+    html, _ = vista_previa_documento(a_bytes(doc))
+    assert "javascript:" not in html

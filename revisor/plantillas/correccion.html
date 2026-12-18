@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block titulo %}Documento corregido: {{ r.archivo }}{% endblock %}
-{% macro boton() %}<p><button type="submit" class="principal">Aceptar sugerencias y descargar Word</button></p>{% endmacro %}
+{% macro boton() %}<p><button type="submit" class="principal" formaction="/corregir/vista-previa">Aceptar sugerencias y ver el Word corregido</button>
+   <button type="submit" class="secundario">Descargar sin ver</button></p>{% endmacro %}
 {% block contenido %}
 <h1>Revisión de «{{ r.archivo }}»</h1>
 
 <p class="resumen">Encontramos <strong>{{ r.antes.hallazgos | length }} problema(s)</strong> de accesibilidad.
 {% if automaticas %}<strong>{{ automaticas | length }}</strong> ya quedaron corregidos automáticamente.{% endif %}
-Para el resto te proponemos una solución, ya elegida. Si te parece bien, pulsa el botón y descarga el Word.</p>
+Para el resto te proponemos una solución, ya elegida. Si te parece bien, pulsa «Aceptar sugerencias»: verás el Word corregido antes de descargarlo.</p>
 
 <table>
   <caption>Puntaje de accesibilidad</caption>

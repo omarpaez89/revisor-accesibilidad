@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block titulo %}Vista previa: {{ r.archivo_corregido }}{% endblock %}
+{% block contenido %}
+<h1>Así quedó tu documento</h1>
+<p class="resumen">Puntaje <strong>{{ r.despues.puntaje }} de 100</strong> ·
+{% if r.despues.cumple_aa %}<strong>cumple</strong>{% else %}aún <strong>no cumple</strong>{% endif %} WCAG 2.1 AA
+({{ errores_despues }} error(es)). Revisa la vista previa y, si está bien, descárgalo.</p>
+
+<form id="descarga" action="/corregir/descargar" method="post">
+  {% for nombre, valor in campos %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">
+  {% endfor %}
+  <p><button type="submit" class="principal">Descargar Word ({{ r.archivo_corregido }})</button>
+     <button type="button" class="secundario" onclick="history.back()">Volver a cambiar sugerencias</button></p>
+</form>
+
+<h2>Cómo lo recorre un lector de pantalla</h2>
+{% if esquema %}
+<p>Estos son los títulos por los que se puede saltar (con la tecla H en NVDA o JAWS, o en el panel de navegación de Word):</p>
+<ul class="esquema">
+{% for nivel, texto in esquema %}<li style="margin-left: {{ (nivel - 1) * 1.5 }}rem">Título {{ nivel }}: {{ texto }}</li>
+{% endfor %}
+</ul>
+{% else %}<p>El documento no tiene títulos.</p>{% endif %}
+<p>Título del documento: <strong>{{ r.despues.titulo or "sin título" }}</strong> · Idioma: <strong>{{ r.despues.idioma or "sin definir" }}</strong></p>
+
+<h2>Vista previa del contenido</h2>
+<p class="meta">Muestra el texto y su estructura, no el diseño exacto de la página. Los títulos llevan su nivel y cada imagen su texto alternativo.</p>
+<div class="hoja" role="region" aria-label="Vista previa del documento corregido">
+{{ documento | safe }}
+</div>
+
+<p><button type="submit" form="descarga" class="principal">Descargar Word ({{ r.archivo_corregido }})</button>
+   <button type="button" class="secundario" onclick="history.back()">Volver a cambiar sugerencias</button></p>
+<p class="meta">Motor {{ r.despues.version_motor }} · {{ fecha }}</p>
+{% endblock %}

@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, Response
 from . import __version__
 from .corrector import AltRevisado, corregir_docx
 from .sugerencias import Aceptacion
-from .informe import correccion_html, informe_html, pagina_inicio
+from .informe import correccion_html, informe_html, pagina_inicio, vista_previa_html
 from .modelos import Informe, ResultadoCorreccion
 from .motor import DocumentoInvalido, revisar_docx
 
@@ -170,7 +170,20 @@ def _original_del_formulario(formulario) -> bytes:
     responses={200: {"content": {TIPO_DOCX: {}}}},
 )
 async def corregir_descargar(request: Request) -> Response:
-    """Recibe el formulario de la pantalla de revisión: el original en base64 y los textos alternativos editados."""
+    """Recibe el formulario de la pantalla de revisión (o de la vista previa) y entrega el .docx."""
+    datos, resultado, _ = await _corregir_formulario(request)
+    return _respuesta_docx(datos, resultado)
+
+
+@app.post("/corregir/vista-previa", response_class=HTMLResponse, summary="Muestra el documento corregido antes de descargarlo")
+async def corregir_vista_previa(request: Request) -> str:
+    datos, resultado, formulario = await _corregir_formulario(request)
+    campos = [(k, v) for k, v in formulario.multi_items() if isinstance(v, str)]
+    return vista_previa_html(resultado, datos, campos)
+
+
+async def _corregir_formulario(request: Request):
+    """Aplica al original lo que la persona eligió en la pantalla de revisión."""
     formulario = await request.form(max_part_size=TAMANO_MAXIMO * 2)
     original = _original_del_formulario(formulario)
     revisados: dict[int, AltRevisado] = {}
@@ -208,4 +221,4 @@ async def corregir_descargar(request: Request) -> Response:
         alt_revisados=revisados,
         sugerencias=aceptadas,
     )
-    return _respuesta_docx(datos, resultado)
+    return datos, resultado, formulario
